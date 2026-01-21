@@ -1,0 +1,37 @@
+
+# Exemple:
+# just run DPI=250
+
+set shell := ["bash", "-uc"]
+
+DATA_DIR := "data"
+RESULT_DIR  := "result"
+URLS     := "urls.txt"
+DPI := "300"
+
+default:
+    @just --list
+
+all: pre sync run post
+
+pre:
+    mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
+
+sync:
+    test -f {{URLS}} && wget -nc -P {{DATA_DIR}} -i {{URLS}} || echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"
+
+run:
+    #!/usr/bin/env bash
+    for f in {{DATA_DIR}}/*.pdf; do
+        [ -e "$f" ] || continue
+        name=$(basename "$f" .pdf)
+        ocrmypdf --deskew --optimize 3 --language fra --jbig2-lossy --oversample {{DPI}} "$f" "{{RESULT_DIR}}/$name.ocr.pdf"
+        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dDownsampleColorImages=true -dDownsampleGrayImages=true -dDownsampleMonoImages=true -dColorImageResolution=150 -dGrayImageResolution=150 -dMonoImageResolution={{DPI}} -dNOPAUSE -dQUIET -dBATCH -sOutputFile="{{RESULT_DIR}}/$name.ocrz.pdf" "{{RESULT_DIR}}/$name.ocr.pdf"
+        mv "{{RESULT_DIR}}/$name.ocrz.pdf" "{{RESULT_DIR}}/${name}_compressed.pdf"
+    done
+
+post:
+    ls -al {{RESULT_DIR}}
+
+clean:
+    rm -rf {{RESULT_DIR}}
