@@ -1,6 +1,5 @@
-
 # Exemple:
-# just run DPI=250
+# just run
 
 set shell := ["bash", "-uc"]
 
@@ -15,6 +14,7 @@ default:
 all: pre sync run post
 
 pre:
+    sudo apt install jbig2 ghostscript imagemagick tesseract-ocr tesseract-ocr-fra ocrmypdf
     mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
 
 sync:
@@ -25,9 +25,8 @@ run:
     for f in {{DATA_DIR}}/*.pdf; do
         [ -e "$f" ] || continue
         name=$(basename "$f" .pdf)
-        ocrmypdf --deskew --optimize 3 --language fra --jbig2-lossy --oversample {{DPI}} "$f" "{{RESULT_DIR}}/$name.ocr.pdf"
-        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dDownsampleColorImages=true -dDownsampleGrayImages=true -dDownsampleMonoImages=true -dColorImageResolution=150 -dGrayImageResolution=150 -dMonoImageResolution={{DPI}} -dNOPAUSE -dQUIET -dBATCH -sOutputFile="{{RESULT_DIR}}/$name.ocrz.pdf" "{{RESULT_DIR}}/$name.ocr.pdf"
-        mv "{{RESULT_DIR}}/$name.ocrz.pdf" "{{RESULT_DIR}}/${name}_compressed.pdf"
+        ocrmypdf --deskew --optimize 3 --language fra --jbig2-lossy --oversample {{DPI}} "$f" "{{RESULT_DIR}}/$name.ocrtmp.pdf"
+        gs -sDEVICE=pdfwrite -dCompatibilityLevel=1.4 -dDownsampleColorImages=true -dDownsampleGrayImages=true -dDownsampleMonoImages=true -dColorImageResolution=150 -dGrayImageResolution=150 -dMonoImageResolution={{DPI}} -dNOPAUSE -dQUIET -dBATCH -sOutputFile="{{RESULT_DIR}}/$name.pdf" "{{RESULT_DIR}}/$name.ocrtmp.pdf"
     done
 
 post:
