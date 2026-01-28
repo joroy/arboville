@@ -18,7 +18,7 @@ pre:
     mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
 
 sync:
-    test -f {{URLS}} && wget -nc -P {{DATA_DIR}} -i {{URLS}} || echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"
+    test -f {{URLS}} && wget -N -P {{DATA_DIR}} -i {{URLS}} || echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"
 
 run:
     #!/usr/bin/env bash
