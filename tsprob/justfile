@@ -1,0 +1,30 @@
+# Exemple:
+# just run
+
+set shell := ["bash", "-c"]
+
+DATA_DIR := "data"
+RESULT_DIR  := "result"
+URLS     := "urls.txt"
+
+default:
+    @just --list
+
+all: pre sync run post
+
+pre:
+    python3 -m venv venv
+    venv/bin/pip3 install seaborn pandas numpy matplotlib scipy
+    mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
+
+sync:
+    test -f {{URLS}} && wget -N -P {{DATA_DIR}} -i {{URLS}} || echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"
+
+run: 
+     venv/bin/python3 ts.py 
+
+post:
+    @:
+
+clean:
+    rm -rf {{RESULT_DIR}}
