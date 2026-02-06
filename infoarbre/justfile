@@ -10,7 +10,7 @@ URLS     := "urls.txt"
 default:
     @just --list
 
-all: pre sync list-essence
+all: pre sync siglenom-cdn
 
 pre:
     # curl https://install.duckdb.org | sh
