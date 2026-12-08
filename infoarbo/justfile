@@ -16,8 +16,66 @@ pre:
     # curl https://install.duckdb.org | sh
     mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
 
-sync:
-    test -f {{URLS}} && wget -N -P {{DATA_DIR}} -i {{URLS}} || echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"
+[positional-arguments]
+sync destination=DATA_DIR:
+    if test -f "{{URLS}}"; then wget -nv -N -P "$1" -i "{{URLS}}"; else echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"; fi
+
+# Archive une capture horodatée du CSV des arbres publics.
+snapshot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    archive_dir="{{DATA_DIR}}/snapshots"
+    mkdir -p "$archive_dir"
+    temp_dir=$(mktemp -d "$archive_dir/.arbres-publics.XXXXXXXX")
+    trap 'rm -rf -- "$temp_dir"' EXIT
+
+    just sync "$temp_dir"
+    temp_csv="$temp_dir/arbres-publics.csv"
+    captured_at=$(date -u +%Y%m%dT%H%M%S%NZ)
+
+    duckdb -c "
+        SELECT CASE WHEN count(*) = 0 THEN error('Le CSV est vide') END
+        FROM (SELECT EMP_NO, ARROND, ARROND_NOM, DHP, Date_Releve, Date_Plantation
+              FROM read_csv('$temp_csv', header = true, delim = ','));
+    " > /dev/null
+
+    checksum=$(sha256sum "$temp_csv")
+    checksum=${checksum%% *}
+    archive="$archive_dir/arbres-publics-$captured_at-$checksum.csv"
+    ln -- "$temp_csv" "$archive"
+    printf '%s\n' "$archive"
+
+# Importe les captures locales et prépare les vues de visualisation.
+[positional-arguments]
+ingest database=(DATA_DIR / "infoarbo.duckdb"):
+    #!/usr/bin/env bash
+    set -euo pipefail
+    shopt -s nullglob
+
+    archive_pattern='^arbres-publics-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{9})Z-([0-9a-f]{64})\.csv$'
+    mkdir -p "{{DATA_DIR}}"
+
+    {
+        cat schema.sql
+        for archive in "{{DATA_DIR}}/snapshots"/arbres-publics-*.csv; do
+            if [[ ! ${archive##*/} =~ $archive_pattern ]]; then
+                printf 'Nom de capture invalide : %s\n' "$archive" >&2
+                exit 1
+            fi
+            captured_at="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}.${BASH_REMATCH[7]}+00"
+            checksum=${BASH_REMATCH[8]}
+            actual=$(sha256sum -- "$archive") || exit 1
+            if [[ ${actual%% *} != "$checksum" ]]; then
+                printf 'Empreinte SHA-256 invalide : %s\n' "$archive" >&2
+                exit 1
+            fi
+            printf "SET VARIABLE archive = '%s';\n" "$archive"
+            printf "SET VARIABLE captured_at = TIMESTAMPTZ '%s';\n" "$captured_at"
+            printf "SET VARIABLE checksum = '%s';\n" "$checksum"
+            cat ingest.sql
+        done
+    } | duckdb -batch -bail "$1"
 
 list-essence arrondissement="NULL":
     duckdb -c ".mode box" -c "select distinct sigle, essence_latin, essence_fr, count(*) from '{{DATA_DIR}}/arbres-publics.csv' where arrond = COALESCE({{arrondissement}}, arrond) group by sigle, essence_latin, essence_fr having count(*) > 0 order by count(*) desc, sigle;"
