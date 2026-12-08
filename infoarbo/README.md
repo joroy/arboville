@@ -43,6 +43,15 @@ duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, 
 ### Frontend
 * L’interface prévue pourra lire des exports CSV ou JSON issus des requêtes DuckDB pour tracer les graphiques.
 
+### Graphiques statiques
+
+Depuis `infoarbo/`, lance `just pre-graphiques` une première fois pour installer Matplotlib dans `venv/`. Cette recette requiert la prise en charge de `venv` et de `pip` par Python 3. Ensuite, lance `just ingest`, puis `just graphiques`.
+
+La recette produit deux PNG pour la dernière capture. Le joyplot estime une densité à partir des classes de 5 cm de DuckDB. Le lissage gaussien est de 5 cm par défaut. Lance `just LISSAGE_DHP=8 graphiques` pour des courbes plus lisses, ou choisis une valeur plus petite pour faire ressortir les pics. La même largeur de lissage est appliquée à tous les arrondissements. Les mesures à partir de 150 cm contribuent au calcul et leur nombre est indiqué sous le graphique.
+
+* `result/distribution-dhp.png`
+* `result/effectifs-par-arrondissement.png`
+
 ### Tests
 
-Depuis `infoarbo/`, lance `just test` avec Python 3 et DuckDB installés. La suite utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne.
+Depuis `infoarbo/`, lance `just test` avec Python 3, Matplotlib et DuckDB installés. La suite utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne.

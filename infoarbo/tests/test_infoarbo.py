@@ -5,8 +5,13 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+import numpy as np
+
+from graphiques import read_latest_capture, smooth_dhp
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -44,6 +49,7 @@ class InfoArboTests(unittest.TestCase):
         self.env.pop("CODEX_CI", None)
         self.env.update(
             DUCKDB_AGENT_MODE="0",
+            MPLBACKEND="Agg",
             PATH=f"{self.bin_dir}{os.pathsep}{os.environ['PATH']}",
             XDG_RUNTIME_DIR=str(self.root),
         )
@@ -217,6 +223,70 @@ class InfoArboTests(unittest.TestCase):
              ["7", "10.0", "15.0", "1", "4", "5"],
              ["8", "", "", "0", "0", "1"]],
         )
+
+    def test_graphiques_de_la_derniere_capture(self):
+        self.archive("20240101T120000000000000", inventory_csv({"DHP": 15}))
+        self.archive(
+            "20240201T020000000000000",
+            inventory_csv(
+                {"DHP": 5},
+                {"DHP": 20},
+                {"DHP": 0},
+                {"DHP": 155},
+                {"DHP": 155},
+                {"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0},
+            ),
+        )
+        self.ingest()
+        capture = read_latest_capture(self.database)
+        self.assertEqual(capture["date_capture"], "2024-01-31 à 21:00:00")
+        self.assertEqual([row["effectif"] for row in capture["effectifs"]], [5, 1])
+        borough_rows = [row for row in capture["distributions"] if row["arrond"] == 7]
+        self.assertEqual(
+            [(row["debut"], row["effectif"]) for row in borough_rows],
+            [(5, 1), (20, 1), (155, 2)],
+        )
+
+        destination = self.root / "graphiques"
+        self.command(
+            sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(destination),
+            "--lissage", "8",
+        )
+        for name in ("effectifs-par-arrondissement.png", "distribution-dhp.png"):
+            with (destination / name).open("rb") as image:
+                self.assertEqual(image.read(8), b"\x89PNG\r\n\x1a\n")
+
+    def test_graphiques_signale_une_base_sans_capture(self):
+        self.ingest()
+        destination = self.root / "graphiques"
+        result = self.command(
+            sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(destination),
+            succeeds=False,
+        )
+        self.assertIn("La base ne contient aucune capture", result.stderr)
+        self.assertFalse(destination.exists())
+
+    def test_lissage_etale_les_pics_et_conserve_la_masse(self):
+        grid = np.linspace(0, 100, 401)
+        bins = [
+            {"debut": 0, "fin": 5, "effectif": 1, "retenus": 4},
+            {"debut": 20, "fin": 25, "effectif": 3, "retenus": 4},
+        ]
+        narrow = smooth_dhp(bins, grid, 3)
+        wide = smooth_dhp(bins, grid, 8)
+
+        self.assertLess(wide.max(), narrow.max())
+        for density in (narrow, wide):
+            integral = np.sum((density[:-1] + density[1:]) / 2 * np.diff(grid))
+            self.assertAlmostEqual(integral, 100, places=5)
+        np.testing.assert_array_equal(smooth_dhp([{"debut": None}], grid, 5), np.zeros_like(grid))
+
+    def test_graphiques_refuse_un_lissage_invalide(self):
+        result = self.command(
+            sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(self.root),
+            "--lissage", "0", succeeds=False,
+        )
+        self.assertIn("--lissage attend une largeur finie", result.stderr)
 
     def test_requetes_du_csv_local(self):
         oak = {"Sigle": "QU", "Essence_latin": "Quercus", "Essence_fr": "Chêne"}

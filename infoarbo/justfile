@@ -6,12 +6,24 @@ set shell := ["bash", "-uc"]
 DATA_DIR := "data"
 RESULT_DIR  := "result"
 URLS     := "urls.txt"
+PYTHON   := if path_exists("venv/bin/python3") == "true" { "venv/bin/python3" } else { "python3" }
+export LISSAGE_DHP := "5"
 
 default:
     @just --list
 
 test:
-    python3 -B -m unittest discover -s tests -v
+    MPLBACKEND=Agg "{{PYTHON}}" -B -m unittest discover -s tests -v
+
+# Installe Matplotlib dans un environnement Python local.
+pre-graphiques:
+    if ! venv/bin/python3 -m pip --version >/dev/null 2>&1; then python3 -m venv venv; fi
+    venv/bin/python3 -m pip install matplotlib
+
+# Trace le joyplot du DHP et les effectifs de la dernière capture.
+[positional-arguments]
+graphiques database=(DATA_DIR / "infoarbo.duckdb") destination=RESULT_DIR:
+    MPLBACKEND=Agg "{{PYTHON}}" graphiques.py "$1" "$2" --lissage "$LISSAGE_DHP"
 
 all: pre sync siglenom-cdn
 

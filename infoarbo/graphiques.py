@@ -1,0 +1,190 @@
+import argparse
+from itertools import groupby
+import json
+import math
+from pathlib import Path
+import subprocess
+
+import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter
+import numpy as np
+
+
+DHP_DISPLAY_LIMIT = 150
+DHP_STEP = 0.25
+
+
+LATEST_CAPTURE_SQL = """
+WITH derniere_capture AS (
+    SELECT chemin, capture_utc
+    FROM captures
+    ORDER BY capture_utc DESC, chemin DESC
+    LIMIT 1
+)
+SELECT
+    strftime(timezone('America/Toronto', capture_utc), '%Y-%m-%d à %H:%M:%S') AS date_capture,
+    (
+        SELECT list(
+            {'arrond': ARROND, 'nom': ARROND_NOM, 'effectif': nb_arbres}
+            ORDER BY nb_arbres DESC, ARROND_NOM, ARROND
+        )
+        FROM effectifs_mensuels
+        WHERE capture_utc = derniere_capture.capture_utc AND nb_arbres > 0
+    ) AS effectifs,
+    (
+        SELECT list(
+            {'arrond': ARROND, 'nom': ARROND_NOM, 'debut': dhp_min, 'fin': dhp_max,
+             'effectif': nb_arbres, 'retenus': dhp_retenus::BIGINT,
+             'ecartes': dhp_ecartes::BIGINT}
+            ORDER BY ARROND_NOM, ARROND, dhp_min
+        )
+        FROM distributions_dhp
+        WHERE chemin = derniere_capture.chemin
+    ) AS distributions
+FROM derniere_capture;
+"""
+
+
+def read_latest_capture(database):
+    result = subprocess.run(
+        ["duckdb", "-batch", "-bail", "-readonly", "-json", str(database),
+         "-c", LATEST_CAPTURE_SQL],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    captures = json.loads(result.stdout or "[]")
+    if not captures:
+        raise ValueError("La base ne contient aucune capture. Lance just ingest.")
+    return captures[0]
+
+
+def borough_label(arrond, nom):
+    if nom:
+        return nom
+    return f"Arrondissement {arrond}" if arrond is not None else "Arrondissement inconnu"
+
+
+def format_count(count):
+    return f"{count:,.0f}".replace(",", "\u202f")
+
+
+def smooth_dhp(rows, grid, bandwidth):
+    """Estime une densité en %/cm à partir des centres et effectifs des classes."""
+    bins = [row for row in rows if row["debut"] is not None]
+    if not bins:
+        return np.zeros_like(grid, dtype=float)
+
+    centers = np.array([(row["debut"] + row["fin"]) / 2 for row in bins])
+    weights = np.array([row["effectif"] for row in bins]) / bins[0]["retenus"]
+    points = grid[:, None]
+    # Le miroir à zéro conserve la masse des mesures proches de la borne physique.
+    kernels = np.exp(-0.5 * ((points - centers) / bandwidth) ** 2)
+    kernels += np.exp(-0.5 * ((points + centers) / bandwidth) ** 2)
+    return (kernels @ weights) * (100 / math.sqrt(2 * math.pi)) / bandwidth
+
+
+def draw_effectifs(rows, date_capture):
+    figure, axis = plt.subplots(figsize=(11, max(4, 0.4 * len(rows) + 2)), layout="constrained")
+    labels = [borough_label(row["arrond"], row["nom"]) for row in rows]
+    counts = [row["effectif"] for row in rows]
+    positions = range(len(rows))
+    bars = axis.barh(positions, counts, color="#268478")
+    axis.set_yticks(positions, labels)
+    axis.bar_label(bars, labels=[format_count(count) for count in counts], padding=5)
+    axis.invert_yaxis()
+    axis.set_xlim(0, max(counts) * 1.17)
+    axis.xaxis.set_major_formatter(FuncFormatter(lambda count, _: format_count(count)))
+    axis.set_xlabel("Lignes de l’inventaire")
+    axis.set_title(f"Effectifs par arrondissement\nCapture du {date_capture} (Montréal)", loc="left")
+    axis.set_axisbelow(True)
+    axis.grid(axis="x", alpha=0.2)
+    axis.spines[["top", "right"]].set_visible(False)
+    return figure
+
+
+def draw_dhp(rows, date_capture, bandwidth):
+    max_dhp = max((row["fin"] or 0 for row in rows), default=0)
+    right = min(DHP_DISPLAY_LIMIT, max(5, max_dhp + 3 * bandwidth))
+    grid = np.linspace(0, right, math.ceil(right / DHP_STEP) + 1)
+    profiles = []
+    for (arrond, nom), borough_rows in groupby(rows, key=lambda row: (row["arrond"], row["nom"])):
+        borough_rows = list(borough_rows)
+        counts = borough_rows[0]
+        label = (
+            f"{borough_label(arrond, nom)}\n"
+            f"Retenues {format_count(counts['retenus'])} · écartées {format_count(counts['ecartes'])}"
+        )
+        profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth)))
+
+    figure, axis = plt.subplots(figsize=(12, max(4, 0.53 * len(profiles) + 2)), layout="constrained")
+    peak = max((density.max() for _, density in profiles), default=0) or 1
+    ridge_height = 1.7
+    positions = range(len(profiles) - 1, -1, -1)
+    gradient = np.sqrt(grid[None, :] / right)
+    for index, (position, (_, density)) in enumerate(zip(positions, profiles)):
+        relative_heights = density / peak
+        if not density.any():
+            continue
+        curve = position + ridge_height * relative_heights
+        area = axis.fill_between(grid, position, curve, color="none")
+        fill = axis.imshow(
+            gradient, aspect="auto", origin="lower", cmap="plasma", vmin=0, vmax=1,
+            extent=(0, right, position, position + ridge_height), zorder=2 + 2 * index,
+        )
+        fill.set_clip_path(area.get_paths()[0], axis.transData)
+        outline = np.where(relative_heights > 0.0005, curve, np.nan)
+        axis.plot(grid, outline, color="#241527", linewidth=1, zorder=3 + 2 * index)
+
+    axis.set_yticks(positions, [label for label, _ in profiles])
+    axis.tick_params(axis="y", length=0, labelsize=9, pad=7)
+    axis.set_xlim(0, right)
+    axis.set_ylim(-0.4, len(profiles) + ridge_height - 0.65)
+    axis.set_xlabel("Diamètre à hauteur de poitrine (cm)")
+    axis.set_title(
+        f"Distribution du DHP par arrondissement\nCapture du {date_capture} (Montréal)",
+        loc="left",
+    )
+    axis.set_axisbelow(True)
+    axis.grid(color="#d7d4da", linewidth=0.7)
+    axis.spines[["top", "right", "left"]].set_visible(False)
+    footer = f"Densité estimée (% par cm), à échelle commune · Lissage de {bandwidth:g} cm"
+    if max_dhp > DHP_DISPLAY_LIMIT:
+        outside = sum(row["effectif"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
+        footer += f"\n{format_count(outside)} mesures à partir de {DHP_DISPLAY_LIMIT} cm hors cadre, incluses dans les pourcentages"
+    figure.text(0.99, 0.01, footer, ha="right", va="bottom", fontsize=9, color="#425454")
+    figure.get_layout_engine().set(rect=(0, 0.07, 1, 0.93))
+    return figure
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Trace les graphiques de la dernière capture.")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("destination", type=Path)
+    parser.add_argument("--lissage", type=float, default=5, help="largeur du lissage gaussien en cm")
+    args = parser.parse_args()
+    if not math.isfinite(args.lissage) or args.lissage < DHP_STEP:
+        parser.error(f"--lissage attend une largeur finie d’au moins {DHP_STEP:g} cm")
+    if not args.database.is_file():
+        parser.exit(1, f"Base DuckDB introuvable : {args.database}. Lance just ingest.\n")
+    try:
+        capture = read_latest_capture(args.database)
+    except ValueError as error:
+        parser.exit(1, f"{error}\n")
+    except subprocess.CalledProcessError as error:
+        parser.exit(1, error.stderr)
+
+    args.destination.mkdir(parents=True, exist_ok=True)
+    date = capture["date_capture"]
+    for figure, filename in (
+        (draw_effectifs(capture["effectifs"], date), "effectifs-par-arrondissement.png"),
+        (draw_dhp(capture["distributions"], date, args.lissage), "distribution-dhp.png"),
+    ):
+        output = args.destination / filename
+        figure.savefig(output, dpi=200)
+        plt.close(figure)
+        print(output)
+
+
+if __name__ == "__main__":
+    main()
