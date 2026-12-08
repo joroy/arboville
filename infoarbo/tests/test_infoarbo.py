@@ -9,9 +9,10 @@ import sys
 import tempfile
 import unittest
 
+import matplotlib.pyplot as plt
 import numpy as np
 
-from graphiques import read_latest_capture, smooth_dhp
+from graphiques import draw_arbres_recenses, read_latest_capture, smooth_dhp
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -173,7 +174,7 @@ class InfoArboTests(unittest.TestCase):
                 self.assertEqual(self.query("SELECT DHP FROM inventaire"), [["8.0"]])
                 invalid.unlink()
 
-    def test_effectifs_mensuels_derniere_capture_et_lacune(self):
+    def test_arbres_recenses_par_mois_derniere_capture_et_lacune(self):
         self.archive("20240101T120000000000000", inventory_csv({"DHP": 5}))
         self.archive("20240201T020000000000000", inventory_csv({"DHP": 5}, {"DHP": 8}))
         self.archive("20240301T120000000000000", inventory_csv({"DHP": 5}))
@@ -187,7 +188,7 @@ class InfoArboTests(unittest.TestCase):
              ["2024-03-01", "2024-03-01", "1"]],
         )
 
-    def test_bilan_annuel_compare_les_derniers_effectifs(self):
+    def test_bilan_annuel_compare_les_derniers_comptages(self):
         for date, count in (
             ("20231231T120000000000000", 1),
             ("20240101T120000000000000", 2),
@@ -240,10 +241,14 @@ class InfoArboTests(unittest.TestCase):
         self.ingest()
         capture = read_latest_capture(self.database)
         self.assertEqual(capture["date_capture"], "2024-01-31 à 21:00:00")
-        self.assertEqual([row["effectif"] for row in capture["effectifs"]], [5, 1])
+        self.assertEqual([row["nb_fiches"] for row in capture["arbres_recenses"]], [5, 1])
+        figure = draw_arbres_recenses(capture["arbres_recenses"], capture["date_capture"])
+        self.addCleanup(plt.close, figure)
+        self.assertTrue(figure.axes[0].get_title(loc="left").startswith("Arbres recensés par arrondissement\n"))
+        self.assertEqual(figure.axes[0].get_xlabel(), "Nombre de fiches d’arbres")
         borough_rows = [row for row in capture["distributions"] if row["arrond"] == 7]
         self.assertEqual(
-            [(row["debut"], row["effectif"]) for row in borough_rows],
+            [(row["debut"], row["nb_fiches"]) for row in borough_rows],
             [(5, 1), (20, 1), (155, 2)],
         )
 
@@ -252,7 +257,7 @@ class InfoArboTests(unittest.TestCase):
             sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(destination),
             "--lissage", "8",
         )
-        for name in ("effectifs-par-arrondissement.png", "distribution-dhp.png"):
+        for name in ("arbres-recenses-par-arrondissement.png", "distribution-dhp.png"):
             with (destination / name).open("rb") as image:
                 self.assertEqual(image.read(8), b"\x89PNG\r\n\x1a\n")
 
@@ -269,8 +274,8 @@ class InfoArboTests(unittest.TestCase):
     def test_lissage_etale_les_pics_et_conserve_la_masse(self):
         grid = np.linspace(0, 100, 401)
         bins = [
-            {"debut": 0, "fin": 5, "effectif": 1, "retenus": 4},
-            {"debut": 20, "fin": 25, "effectif": 3, "retenus": 4},
+            {"debut": 0, "fin": 5, "nb_fiches": 1, "retenus": 4},
+            {"debut": 20, "fin": 25, "nb_fiches": 3, "retenus": 4},
         ]
         narrow = smooth_dhp(bins, grid, 3)
         wide = smooth_dhp(bins, grid, 8)

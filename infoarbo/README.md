@@ -26,8 +26,8 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 ### Indicateurs et visualisations
 
-* **Évolution des effectifs** — Compter les lignes de l’inventaire par arrondissement dans la dernière capture valide de chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture. La même règle pourra servir pour une vue hebdomadaire.
-* **Bilan annuel** — Comparer les effectifs de la dernière capture de chaque année civile à ceux de la dernière capture de l’année précédente. Afficher les deux dates et laisser l’écart vide si une année manque.
+* **Évolution du nombre d’arbres recensés** — Compter les fiches d’arbres par arrondissement dans le dernier relevé arboricole capturé chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture. La même règle pourra servir pour une vue hebdomadaire.
+* **Bilan annuel** — Comparer le nombre de fiches d’arbres de la dernière capture de chaque année civile à celui de la dernière capture de l’année précédente. Afficher les deux dates et laisser l’écart vide si une année manque.
 * **Joyplot du DHP** — Comparer la distribution des diamètres à hauteur de poitrine par arrondissement pour une capture donnée. Utiliser des classes communes de 5 cm, borne supérieure exclue. Exclure les valeurs manquantes, non positives ou non finies et afficher le nombre de mesures retenues et écartées.
 
 ## Utilisation
@@ -47,10 +47,12 @@ duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, 
 
 Depuis `infoarbo/`, lance `just pre-graphiques` une première fois pour installer Matplotlib dans `venv/`. Cette recette requiert la prise en charge de `venv` et de `pip` par Python 3. Ensuite, lance `just ingest`, puis `just graphiques`.
 
-La recette produit deux PNG pour la dernière capture. Le joyplot estime une densité à partir des classes de 5 cm de DuckDB. Le lissage gaussien est de 5 cm par défaut. Lance `just LISSAGE_DHP=8 graphiques` pour des courbes plus lisses, ou choisis une valeur plus petite pour faire ressortir les pics. La même largeur de lissage est appliquée à tous les arrondissements. Les mesures à partir de 150 cm contribuent au calcul et leur nombre est indiqué sous le graphique.
+La recette produit deux PNG pour la dernière capture du relevé arboricole. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
 
-* `result/distribution-dhp.png`
-* `result/effectifs-par-arrondissement.png`
+* **Arbres recensés par arrondissement** — `result/arbres-recenses-par-arrondissement.png` affiche le « Nombre de fiches d’arbres ». Chaque ligne du CSV compte pour une fiche, même si son identifiant apparaît plusieurs fois.
+* **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB, avec un dégradé de couleur et un contour sombre. Tous les arrondissements partagent la même échelle. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique.
+
+Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LISSAGE_DHP=8 graphiques` pour adoucir les pics ou `just LISSAGE_DHP=3 graphiques` pour mieux les distinguer.
 
 ### Tests
 

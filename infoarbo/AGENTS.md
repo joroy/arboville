@@ -8,9 +8,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 
 - `README.md` définit les fonctionnalités attendues. Suis ses règles de
   sélection des captures et de calcul des indicateurs.
-- `justfile` regroupe les commandes de capture et d’ingestion.
+- `justfile` regroupe les commandes de capture, d’ingestion et de tracé.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
   les vues.
+- `graphiques.py` trace les graphiques de la dernière capture avec Matplotlib.
 
 ## Conventions de modification
 
@@ -18,6 +19,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   l’encodage UTF-8 et les fins de ligne LF.
 - Écris les requêtes pour DuckDB et conserve les noms de colonnes des CSV
   exportés, sauf si la tâche demande de les modifier.
+- Dans les textes destinés au public, utilise « relevé arboricole » pour
+  les données municipales et « fiches d’arbres » pour les lignes comptées.
 
 ## Contraintes à préserver
 
@@ -29,8 +32,12 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   capture et ses données dans une même transaction. Utilise le chemin de
   l’archive pour reconnaître une capture déjà importée et le SHA-256 pour
   reconnaître un contenu déjà chargé.
-- Compte les lignes pour les effectifs. `EMP_NO` et la paire
-  `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
+- Compte chaque ligne du relevé arboricole comme une fiche. `EMP_NO` et la
+  paire `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
+- Pour le joyplot, utilise les classes de DHP de 5 cm de DuckDB et garde
+  les mêmes échelles et le même lissage pour tous les arrondissements.
+  Les mesures à partir de 150 cm contribuent à la densité. Indique leur
+  nombre sous le graphique.
 
 ## Commandes de travail
 
@@ -41,6 +48,9 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just ingest` importe les captures dans `data/infoarbo.duckdb`.
 - `just ingest /chemin/verification.duckdb` importe les captures dans
   une base de vérification.
+- `just pre-graphiques` installe Matplotlib dans `venv/`.
+- `just graphiques` génère les deux PNG de la dernière capture.
+- `just LISSAGE_DHP=8 graphiques` règle le lissage du joyplot à 8 cm.
 
 ## Validation
 
@@ -52,6 +62,9 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   de lignes.
 - Relance l’ingestion et vérifie que les résultats restent identiques.
   Vérifie aussi qu’une archive invalide ne laisse aucun import partiel.
+- Après une modification de la visualisation, lance `just graphiques`
+  et vérifie les PNG. Pour un changement du lissage, compare les rendus
+  à 5 et à 8 cm.
 
 ## Tests
 

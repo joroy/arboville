@@ -25,16 +25,16 @@ SELECT
     strftime(timezone('America/Toronto', capture_utc), '%Y-%m-%d à %H:%M:%S') AS date_capture,
     (
         SELECT list(
-            {'arrond': ARROND, 'nom': ARROND_NOM, 'effectif': nb_arbres}
+            {'arrond': ARROND, 'nom': ARROND_NOM, 'nb_fiches': nb_arbres}
             ORDER BY nb_arbres DESC, ARROND_NOM, ARROND
         )
         FROM effectifs_mensuels
         WHERE capture_utc = derniere_capture.capture_utc AND nb_arbres > 0
-    ) AS effectifs,
+    ) AS arbres_recenses,
     (
         SELECT list(
             {'arrond': ARROND, 'nom': ARROND_NOM, 'debut': dhp_min, 'fin': dhp_max,
-             'effectif': nb_arbres, 'retenus': dhp_retenus::BIGINT,
+             'nb_fiches': nb_arbres, 'retenus': dhp_retenus::BIGINT,
              'ecartes': dhp_ecartes::BIGINT}
             ORDER BY ARROND_NOM, ARROND, dhp_min
         )
@@ -70,13 +70,13 @@ def format_count(count):
 
 
 def smooth_dhp(rows, grid, bandwidth):
-    """Estime une densité en %/cm à partir des centres et effectifs des classes."""
+    """Estime une densité en %/cm à partir des centres et des comptes par classe."""
     bins = [row for row in rows if row["debut"] is not None]
     if not bins:
         return np.zeros_like(grid, dtype=float)
 
     centers = np.array([(row["debut"] + row["fin"]) / 2 for row in bins])
-    weights = np.array([row["effectif"] for row in bins]) / bins[0]["retenus"]
+    weights = np.array([row["nb_fiches"] for row in bins]) / bins[0]["retenus"]
     points = grid[:, None]
     # Le miroir à zéro conserve la masse des mesures proches de la borne physique.
     kernels = np.exp(-0.5 * ((points - centers) / bandwidth) ** 2)
@@ -84,10 +84,10 @@ def smooth_dhp(rows, grid, bandwidth):
     return (kernels @ weights) * (100 / math.sqrt(2 * math.pi)) / bandwidth
 
 
-def draw_effectifs(rows, date_capture):
+def draw_arbres_recenses(rows, date_capture):
     figure, axis = plt.subplots(figsize=(11, max(4, 0.4 * len(rows) + 2)), layout="constrained")
     labels = [borough_label(row["arrond"], row["nom"]) for row in rows]
-    counts = [row["effectif"] for row in rows]
+    counts = [row["nb_fiches"] for row in rows]
     positions = range(len(rows))
     bars = axis.barh(positions, counts, color="#268478")
     axis.set_yticks(positions, labels)
@@ -95,8 +95,11 @@ def draw_effectifs(rows, date_capture):
     axis.invert_yaxis()
     axis.set_xlim(0, max(counts) * 1.17)
     axis.xaxis.set_major_formatter(FuncFormatter(lambda count, _: format_count(count)))
-    axis.set_xlabel("Lignes de l’inventaire")
-    axis.set_title(f"Effectifs par arrondissement\nCapture du {date_capture} (Montréal)", loc="left")
+    axis.set_xlabel("Nombre de fiches d’arbres")
+    axis.set_title(
+        f"Arbres recensés par arrondissement\nCapture du {date_capture} (Montréal)",
+        loc="left",
+    )
     axis.set_axisbelow(True)
     axis.grid(axis="x", alpha=0.2)
     axis.spines[["top", "right"]].set_visible(False)
@@ -150,7 +153,7 @@ def draw_dhp(rows, date_capture, bandwidth):
     axis.spines[["top", "right", "left"]].set_visible(False)
     footer = f"Densité estimée (% par cm), à échelle commune · Lissage de {bandwidth:g} cm"
     if max_dhp > DHP_DISPLAY_LIMIT:
-        outside = sum(row["effectif"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
+        outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
         footer += f"\n{format_count(outside)} mesures à partir de {DHP_DISPLAY_LIMIT} cm hors cadre, incluses dans les pourcentages"
     figure.text(0.99, 0.01, footer, ha="right", va="bottom", fontsize=9, color="#425454")
     figure.get_layout_engine().set(rect=(0, 0.07, 1, 0.93))
@@ -177,7 +180,7 @@ def main():
     args.destination.mkdir(parents=True, exist_ok=True)
     date = capture["date_capture"]
     for figure, filename in (
-        (draw_effectifs(capture["effectifs"], date), "effectifs-par-arrondissement.png"),
+        (draw_arbres_recenses(capture["arbres_recenses"], date), "arbres-recenses-par-arrondissement.png"),
         (draw_dhp(capture["distributions"], date, args.lissage), "distribution-dhp.png"),
     ):
         output = args.destination / filename
