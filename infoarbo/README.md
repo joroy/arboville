@@ -42,3 +42,7 @@ duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, 
 
 ### Frontend
 * L’interface prévue pourra lire des exports CSV ou JSON issus des requêtes DuckDB pour tracer les graphiques.
+
+### Tests
+
+Depuis `infoarbo/`, lance `just test` avec Python 3 et DuckDB installés. La suite utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne.

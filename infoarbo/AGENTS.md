@@ -52,3 +52,9 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   de lignes.
 - Relance l’ingestion et vérifie que les résultats restent identiques.
   Vérifie aussi qu’une archive invalide ne laisse aucun import partiel.
+
+## Tests
+
+- Pour chaque fonctionnalités écrit une suite de tests correspondantes
+- Tous les tests doivent passer lors du commit d'une modification
+- Depuis `infoarbo/`, lance `just test` avant de créer un commit.

@@ -10,6 +10,9 @@ URLS     := "urls.txt"
 default:
     @just --list
 
+test:
+    python3 -B -m unittest discover -s tests -v
+
 all: pre sync siglenom-cdn
 
 pre:
