@@ -346,7 +346,7 @@ class TestInfoArbo:
                 {"DHP": 230},
                 {"DHP": 231},
                 {"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0},
-                {"ARROND": 9, "ARROND_NOM": "Autre arrondissement", "DHP": 60},
+                {"ARROND": 9, "ARROND_NOM": "Cote-des-Neiges - Notre-Dame-de-Grace", "DHP": 60},
             ),
         )
         self.ingest()
@@ -362,6 +362,7 @@ class TestInfoArbo:
             (5, 1), (20, 1), (155, 2), (230, 2),
         ]
         assert {row["dhp_moyen"] for row in borough_rows} == {113}
+        assert [row["dhp_60_pct"] for row in borough_rows] == pytest.approx([100 * 4 / 6] * 4)
         joyplot = draw_dhp(capture["distributions"], capture["date_capture"], 5)
         request.addfinalizer(lambda: plt.close(joyplot))
         axis = joyplot.axes[0]
@@ -371,8 +372,14 @@ class TestInfoArbo:
             assert to_hex(image.to_rgba(150)) == "#763e91"
         assert all(image.get_clim() == (0, 150) for image in axis.images)
         assert to_hex(axis.lines[0].get_color()) == "#212529"
-        assert joyplot.axes[1].get_ylabel() == "DHP (cm)"
-        assert joyplot.axes[1].get_ylim() == axis.get_xlim()
+        stats_axis, colorbar = joyplot.axes[1:]
+        assert colorbar.get_ylabel() == "DHP (cm)"
+        assert colorbar.get_ylim() == axis.get_xlim()
+        assert stats_axis.get_ylim() == axis.get_ylim()
+        assert [text.get_text() for text in stats_axis.texts] == [
+            "DHP\n≥ 60 cm", "66,7\u202f%", "100,0\u202f%", "—",
+            "Canopée\n2019", "—", "26,1\u202f%", "—",
+        ]
         mean_markers = next(item for item in axis.collections if item.get_label() == "DHP moyen")
         np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [113, 60])
         assert axis.get_yticks().tolist() == [2, 1, 0]

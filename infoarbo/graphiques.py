@@ -2,6 +2,7 @@ import argparse
 from itertools import groupby
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 
@@ -14,23 +15,33 @@ import numpy as np
 
 DHP_DISPLAY_LIMIT = 150
 DHP_STEP = 0.25
+CANOPEE_CSV = Path(__file__).resolve().parent / "references" / "canopee-2019.csv"
 DHP_COLORMAP = LinearSegmentedColormap.from_list(
     "dhp-vert-mauve",
     [(0.0, "#097D6C"), (0.25, "#58B684"), (0.45, "#B38ACB"), (1.0, "#763E91")],
 )
 
 LATEST_CAPTURE_SQL = """
+CREATE TEMP MACRO cle_arrondissement(nom) AS
+    regexp_replace(lower(strip_accents(nom)), '[^a-z0-9]', '', 'g');
+
 WITH derniere_capture AS (
     SELECT chemin, capture_utc, sha256
     FROM captures
     ORDER BY capture_utc DESC, chemin DESC
     LIMIT 1
-), dhp_moyens AS (
-    SELECT ARROND AS code, ARROND_NOM AS nom, avg(DHP) AS dhp_moyen
+), stats_dhp AS (
+    SELECT ARROND AS code, ARROND_NOM AS nom,
+           avg(DHP) FILTER (WHERE DHP <= 230) AS dhp_moyen,
+           100.0 * count(*) FILTER (WHERE DHP >= 60) / count(*) AS dhp_60_pct
     FROM inventaire
     JOIN derniere_capture USING (sha256)
-    WHERE isfinite(DHP) AND DHP > 0 AND DHP <= 230
+    WHERE isfinite(DHP) AND DHP > 0
     GROUP BY ARROND, ARROND_NOM
+), canopee_2019 AS (
+    SELECT cle_arrondissement(arrondissement) AS cle, canopee_pct
+    FROM read_csv(getenv('INFOARBO_CANOPEE_CSV'), header = true, delim = ',',
+                  columns = {'arrondissement': 'VARCHAR', 'canopee_pct': 'DECIMAL(4,1)'})
 )
 SELECT
     strftime(timezone('America/Toronto', capture_utc), '%Y-%m-%d à %H:%M:%S') AS date_capture,
@@ -46,12 +57,14 @@ SELECT
         SELECT list(
             {'arrond': ARROND, 'nom': ARROND_NOM, 'debut': dhp_min, 'fin': dhp_max,
              'nb_fiches': nb_arbres, 'retenus': dhp_retenus::BIGINT,
-             'ecartes': dhp_ecartes::BIGINT, 'dhp_moyen': dhp_moyen}
+             'ecartes': dhp_ecartes::BIGINT, 'dhp_moyen': dhp_moyen,
+             'dhp_60_pct': dhp_60_pct, 'canopee_pct': canopee_pct}
             ORDER BY dhp_moyen DESC NULLS LAST, ARROND_NOM, ARROND, dhp_min
         )
         FROM distributions_dhp
-        LEFT JOIN dhp_moyens ON code IS NOT DISTINCT FROM ARROND
-            AND dhp_moyens.nom IS NOT DISTINCT FROM ARROND_NOM
+        LEFT JOIN stats_dhp ON code IS NOT DISTINCT FROM ARROND
+            AND stats_dhp.nom IS NOT DISTINCT FROM ARROND_NOM
+        LEFT JOIN canopee_2019 ON cle = cle_arrondissement(ARROND_NOM)
         WHERE chemin = derniere_capture.chemin
     ) AS distributions
 FROM derniere_capture;
@@ -65,6 +78,7 @@ def read_latest_capture(database):
         check=True,
         capture_output=True,
         text=True,
+        env={**os.environ, "INFOARBO_CANOPEE_CSV": str(CANOPEE_CSV)},
     )
     captures = json.loads(result.stdout or "[]")
     if not captures:
@@ -134,9 +148,12 @@ def draw_dhp(rows, date_capture, bandwidth):
         mean = counts["dhp_moyen"]
         if mean is not None and mean > right:
             label += f"\nMoyenne {mean:.1f} cm hors cadre".replace(".", ",")
-        profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth), mean))
+        profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth), counts))
 
-    figure, axis = plt.subplots(figsize=(12, max(4, 0.47 * len(profiles) + 2)), layout="constrained")
+    figure, (axis, stats_axis) = plt.subplots(
+        ncols=2, width_ratios=(8, 1.8), sharey=True,
+        figsize=(14, max(4, 0.47 * len(profiles) + 2)), layout="constrained",
+    )
     figure.set_facecolor("#FFFFFF")
     axis.set_facecolor("#F8F9FA")
     peak = max((density.max() for _, density, _ in profiles), default=0) or 1
@@ -146,7 +163,7 @@ def draw_dhp(rows, date_capture, bandwidth):
     gradient = grid[None, :]
     half_step = (grid[1] - grid[0]) / 2
     mean_points = []
-    for index, (position, (_, density, mean)) in enumerate(zip(positions, profiles)):
+    for index, (position, (_, density, counts)) in enumerate(zip(positions, profiles)):
         relative_heights = density / peak
         if not density.any():
             continue
@@ -160,6 +177,7 @@ def draw_dhp(rows, date_capture, bandwidth):
         fill.set_clip_path(area.get_paths()[0], axis.transData)
         outline = np.where(relative_heights > 0.0005, curve, np.nan)
         axis.plot(grid, outline, color="#212529", linewidth=1, zorder=3 + 2 * index)
+        mean = counts["dhp_moyen"]
         if mean is not None and mean <= right:
             mean_points.append((mean, np.interp(mean, grid, curve)))
 
@@ -194,6 +212,22 @@ def draw_dhp(rows, date_capture, bandwidth):
         ticks=MaxNLocator(nbins=6, integer=True),
     )
     colorbar.ax.tick_params(labelsize=9, colors="#212529")
+    stats_axis.set_axis_off()
+    for x, heading, field in (
+        (0.25, "DHP\n≥ 60 cm", "dhp_60_pct"),
+        (0.75, "Canopée\n2019", "canopee_pct"),
+    ):
+        stats_axis.text(
+            x, 0.98, heading, transform=stats_axis.transAxes, ha="center", va="top",
+            fontsize=9, weight="bold", color="#212529",
+        )
+        for position, (_, _, counts) in zip(positions, profiles):
+            value = counts[field]
+            label = "—" if value is None else f"{value:.1f}\u202f%".replace(".", ",")
+            stats_axis.text(
+                x, position, label, transform=stats_axis.get_yaxis_transform(),
+                ha="center", va="center", fontsize=9, color="#212529",
+            )
     footer = (
         "Répartition des diamètres · L’aire sous la courbe indique la proportion d’arbres"
         f" · Lissage de {bandwidth:g} cm"
