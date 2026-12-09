@@ -6,6 +6,7 @@ set shell := ["bash", "-uc"]
 DATA_DIR := "data"
 RESULT_DIR  := "result"
 URLS     := "urls.txt"
+CAPTURE_UTC_PATTERN := "[0-9]{8}T[0-9]{15}Z"
 PYTHON   := if path_exists("venv/bin/python3") == "true" { "venv/bin/python3" } else { "python3" }
 export LISSAGE_DHP := "5"
 
@@ -32,33 +33,71 @@ pre:
     mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
 
 [positional-arguments]
-sync destination=DATA_DIR:
-    if test -f "{{URLS}}"; then wget -nv -N -P "$1" -i "{{URLS}}"; else echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"; fi
+sync destination=DATA_DIR fichier="":
+    if test -f "{{URLS}}"; then \
+        awk -F/ -v fichier="$2" 'fichier == "" || $NF == fichier' "{{URLS}}" \
+            | wget -nv -N -P "$1" -i -; \
+    else \
+        echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"; \
+    fi
 
 # Archive une capture horodatée du CSV des arbres publics.
-snapshot:
+[positional-arguments]
+snapshot capture_utc="":
     #!/usr/bin/env bash
     set -euo pipefail
+    shopt -s nullglob
+
+    captured_at=$1
+    if [[ -n "$captured_at" && ! "$captured_at" =~ ^{{CAPTURE_UTC_PATTERN}}$ ]]; then
+        printf 'Horodatage UTC invalide : %s\n' "$captured_at" >&2
+        exit 1
+    fi
 
     archive_dir="{{DATA_DIR}}/snapshots"
     mkdir -p "$archive_dir"
-    temp_dir=$(mktemp -d "$archive_dir/.arbres-publics.XXXXXXXX")
-    trap 'rm -rf -- "$temp_dir"' EXIT
+    # Sérialise les recherches et publications d’archives sans créer de fichier de verrou.
+    exec 9<"$archive_dir"
+    flock -x 9
 
-    just sync "$temp_dir"
-    temp_csv="$temp_dir/arbres-publics.csv"
-    captured_at=$(date -u +%Y%m%dT%H%M%S%NZ)
+    existing=()
+    if [[ -n "$captured_at" ]]; then
+        existing=("$archive_dir"/arbres-publics-"$captured_at"-*.csv)
+    fi
+    if (( ${#existing[@]} > 1 )); then
+        printf 'Plusieurs archives portent le même horodatage UTC : %s\n' "$captured_at" >&2
+        exit 1
+    fi
+    if (( ${#existing[@]} == 1 )); then
+        source_csv=${existing[0]}
+    else
+        temp_dir=$(mktemp -d "$archive_dir/.arbres-publics.XXXXXXXX")
+        trap 'rm -rf -- "$temp_dir"' EXIT
+        just sync "$temp_dir" arbres-publics.csv
+        source_csv="$temp_dir/arbres-publics.csv"
+        captured_at=${captured_at:-$(date -u +%Y%m%dT%H%M%S%NZ)}
+    fi
 
-    duckdb -c "
-        SELECT CASE WHEN count(*) = 0 THEN error('Le CSV est vide') END
-        FROM (SELECT EMP_NO, ARROND, ARROND_NOM, DHP, Date_Releve, Date_Plantation
-              FROM read_csv('$temp_csv', header = true, delim = ','));
-    " > /dev/null
-
-    checksum=$(sha256sum "$temp_csv")
+    checksum=$(sha256sum -- "$source_csv")
     checksum=${checksum%% *}
     archive="$archive_dir/arbres-publics-$captured_at-$checksum.csv"
-    ln -- "$temp_csv" "$archive"
+    if (( ${#existing[@]} == 1 )) && [[ "$source_csv" != "$archive" ]]; then
+        printf 'Empreinte SHA-256 invalide : %s\n' "$source_csv" >&2
+        exit 1
+    fi
+
+    # Vérifie le CSV avec le même import que la base locale, dans DuckDB en mémoire.
+    {
+        cat schema.sql
+        printf "SET VARIABLE archive = '%s';\n" "$source_csv"
+        printf "SET VARIABLE capture_utc = '%s';\n" "$captured_at"
+        printf "SET VARIABLE checksum = '%s';\n" "$checksum"
+        cat ingest.sql
+    } | duckdb -batch -bail > /dev/null
+
+    if (( ${#existing[@]} == 0 )); then
+        ln -- "$source_csv" "$archive"
+    fi
     printf '%s\n' "$archive"
 
 # Importe les captures locales et prépare les vues de visualisation.
@@ -68,7 +107,7 @@ ingest database=(DATA_DIR / "infoarbo.duckdb"):
     set -euo pipefail
     shopt -s nullglob
 
-    archive_pattern='^arbres-publics-([0-9]{4})([0-9]{2})([0-9]{2})T([0-9]{2})([0-9]{2})([0-9]{2})([0-9]{9})Z-([0-9a-f]{64})\.csv$'
+    archive_pattern='^arbres-publics-({{CAPTURE_UTC_PATTERN}})-([0-9a-f]{64})\.csv$'
     mkdir -p "{{DATA_DIR}}"
 
     {
@@ -78,15 +117,15 @@ ingest database=(DATA_DIR / "infoarbo.duckdb"):
                 printf 'Nom de capture invalide : %s\n' "$archive" >&2
                 exit 1
             fi
-            captured_at="${BASH_REMATCH[1]}-${BASH_REMATCH[2]}-${BASH_REMATCH[3]} ${BASH_REMATCH[4]}:${BASH_REMATCH[5]}:${BASH_REMATCH[6]}.${BASH_REMATCH[7]}+00"
-            checksum=${BASH_REMATCH[8]}
+            captured_at=${BASH_REMATCH[1]}
+            checksum=${BASH_REMATCH[2]}
             actual=$(sha256sum -- "$archive") || exit 1
             if [[ ${actual%% *} != "$checksum" ]]; then
                 printf 'Empreinte SHA-256 invalide : %s\n' "$archive" >&2
                 exit 1
             fi
             printf "SET VARIABLE archive = '%s';\n" "$archive"
-            printf "SET VARIABLE captured_at = TIMESTAMPTZ '%s';\n" "$captured_at"
+            printf "SET VARIABLE capture_utc = '%s';\n" "$captured_at"
             printf "SET VARIABLE checksum = '%s';\n" "$checksum"
             cat ingest.sql
         done
@@ -103,6 +142,11 @@ list-champs:
 
 list-arrond:
     duckdb -c ".mode duckbox" -c "select distinct arrond, arrond_nom from '{{DATA_DIR}}/arbres-publics.csv'"
+
+# Calcule le DHP par arrondissement et le compare à la canopée de 2019.
+[positional-arguments]
+basic_stat fichier=(DATA_DIR / "arbres-publics.csv"):
+    INFOARBO_STAT_CSV="$1" duckdb -batch -bail -box -f basic_stat.sql
 
 count-arbres-par-arrond:
     duckdb -c ".mode duckbox" -c "select arrond_nom, count(*) as nb_arbres from '{{DATA_DIR}}/arbres-publics.csv' group by arrond_nom order by count(*) desc;"

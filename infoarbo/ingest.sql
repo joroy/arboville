@@ -19,7 +19,9 @@ FROM read_csv(getvariable('archive'), header = true, delim = ',', all_varchar = 
 WHERE NOT EXISTS (SELECT 1 FROM captures WHERE sha256 = getvariable('checksum'));
 
 INSERT INTO captures
-SELECT getvariable('archive'), getvariable('captured_at'), getvariable('checksum'), nb_lignes
+SELECT getvariable('archive'),
+       strptime(left(getvariable('capture_utc'), 21) || '+0000', '%Y%m%dT%H%M%S%f%z'),
+       getvariable('checksum'), nb_lignes
 FROM (
     SELECT count(*) AS nb_lignes
     FROM inventaire

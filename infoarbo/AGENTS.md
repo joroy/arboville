@@ -32,6 +32,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   capture et ses données dans une même transaction. Utilise le chemin de
   l’archive pour reconnaître une capture déjà importée et le SHA-256 pour
   reconnaître un contenu déjà chargé.
+- Une relance de `just snapshot` avec le même horodatage explicite doit
+  renvoyer la même archive après validation. Sans horodatage explicite,
+  chaque invocation représente une nouvelle observation.
 - Compte chaque ligne du relevé arboricole comme une fiche. `EMP_NO` et la
   paire `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
 - Pour le joyplot, utilise les classes de DHP de 5 cm de DuckDB et garde
@@ -44,7 +47,13 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 Exécute les commandes suivantes depuis `infoarbo/`.
 
 - `just --list` affiche les recettes disponibles.
+- `just sync` télécharge les sources de `urls.txt` dans `data/`. Pour
+  télécharger un seul fichier, indique le dossier et le nom du fichier.
 - `just list-champs` vérifie le schéma du CSV local.
+- `just basic_stat` calcule les statistiques de DHP et les rapproche de
+  la canopée 2019. Passe le chemin d’un CSV pour analyser une autre capture.
+- `just snapshot` crée une observation. Pour pouvoir la rejouer, fournis
+  un horodatage UTC stable comme `just snapshot 20261207T120000000000000Z`.
 - `just ingest` importe les captures dans `data/infoarbo.duckdb`.
 - `just ingest /chemin/verification.duckdb` importe les captures dans
   une base de vérification.
@@ -56,6 +65,8 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 
 - Après une modification SQL, exécute la recette correspondante et
   vérifie ses résultats.
+- Après une modification de la capture, vérifie que deux relances avec
+  le même horodatage produisent une seule archive, y compris en parallèle.
 - Après une modification de l’ingestion, utilise une base de
   vérification et deux archives de dates différentes ayant le même
   SHA-256. Vérifie que deux captures sont enregistrées pour un seul jeu

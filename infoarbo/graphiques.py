@@ -6,12 +6,18 @@ from pathlib import Path
 import subprocess
 
 import matplotlib.pyplot as plt
-from matplotlib.ticker import FuncFormatter
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.ticker import FuncFormatter, MultipleLocator
 import numpy as np
 
 
 DHP_DISPLAY_LIMIT = 150
 DHP_STEP = 0.25
+
+# Sarcelles du thème CKAN de Montréal, dans assets/tailwind.config.js.
+DHP_COLORMAP = LinearSegmentedColormap.from_list(
+    "montreal-sarcelle", ["#097D6C", "#0CB097", "#87DFD3", "#D0F3EE"]
+)
 
 
 LATEST_CAPTURE_SQL = """
@@ -121,6 +127,8 @@ def draw_dhp(rows, date_capture, bandwidth):
         profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth)))
 
     figure, axis = plt.subplots(figsize=(12, max(4, 0.53 * len(profiles) + 2)), layout="constrained")
+    figure.set_facecolor("#FFFFFF")
+    axis.set_facecolor("#F8F9FA")
     peak = max((density.max() for _, density in profiles), default=0) or 1
     ridge_height = 1.7
     positions = range(len(profiles) - 1, -1, -1)
@@ -132,30 +140,34 @@ def draw_dhp(rows, date_capture, bandwidth):
         curve = position + ridge_height * relative_heights
         area = axis.fill_between(grid, position, curve, color="none")
         fill = axis.imshow(
-            gradient, aspect="auto", origin="lower", cmap="plasma", vmin=0, vmax=1,
+            gradient, aspect="auto", origin="lower", cmap=DHP_COLORMAP, vmin=0, vmax=1,
             extent=(0, right, position, position + ridge_height), zorder=2 + 2 * index,
         )
         fill.set_clip_path(area.get_paths()[0], axis.transData)
         outline = np.where(relative_heights > 0.0005, curve, np.nan)
-        axis.plot(grid, outline, color="#241527", linewidth=1, zorder=3 + 2 * index)
+        axis.plot(grid, outline, color="#075B4F", linewidth=1, zorder=3 + 2 * index)
 
     axis.set_yticks(positions, [label for label, _ in profiles])
+    axis.tick_params(colors="#212529")
+    axis.tick_params(axis="x", labelsize=9)
     axis.tick_params(axis="y", length=0, labelsize=9, pad=7)
     axis.set_xlim(0, right)
+    axis.xaxis.set_major_locator(MultipleLocator(10))
     axis.set_ylim(-0.4, len(profiles) + ridge_height - 0.65)
-    axis.set_xlabel("Diamètre à hauteur de poitrine (cm)")
+    axis.set_xlabel("Diamètre à hauteur de poitrine (cm)", color="#212529")
     axis.set_title(
         f"Distribution du DHP par arrondissement\nCapture du {date_capture} (Montréal)",
-        loc="left",
+        loc="left", color="#212529",
     )
     axis.set_axisbelow(True)
-    axis.grid(color="#d7d4da", linewidth=0.7)
+    axis.grid(color="#CED4DA", linewidth=0.7)
     axis.spines[["top", "right", "left"]].set_visible(False)
+    axis.spines["bottom"].set_color("#637381")
     footer = f"Densité estimée (% par cm), à échelle commune · Lissage de {bandwidth:g} cm"
     if max_dhp > DHP_DISPLAY_LIMIT:
         outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
         footer += f"\n{format_count(outside)} mesures à partir de {DHP_DISPLAY_LIMIT} cm hors cadre, incluses dans les pourcentages"
-    figure.text(0.99, 0.01, footer, ha="right", va="bottom", fontsize=9, color="#425454")
+    figure.text(0.99, 0.01, footer, ha="right", va="bottom", fontsize=9, color="#637381")
     figure.get_layout_engine().set(rect=(0, 0.07, 1, 0.93))
     return figure
 

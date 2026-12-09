@@ -12,3 +12,7 @@ Ces consignes s’appliquent à l’ensemble du dépôt.
 - Reprends le style du fichier modifié et garde le diff centré sur la tâche.
 - Pour les libellés destinés au public, reprends le vocabulaire du
   `README.md` du projet concerné.
+- Rends idempotentes les opérations qui doivent pouvoir être relancées.
+  Rejouer la même opération doit laisser le même résultat sans créer de
+  doublon. Distingue une relance d’une action qui crée volontairement un
+  nouveau résultat.

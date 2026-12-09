@@ -32,13 +32,23 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 ## Utilisation
 ### Backend
-* `just snapshot` télécharge et valide le CSV municipal, puis l’archive dans `data/snapshots/`.
-* `just ingest` importe les captures locales dans `data/infoarbo.duckdb`. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
+* `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv` et `canopee-2019.zip`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
+* `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une fiche et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
+* Pour rejouer une capture, utilise le même horodatage UTC à chaque tentative, par exemple `just snapshot 20261207T120000000000000Z` (date, heure et neuf chiffres de fraction de seconde). Si l’archive existe déjà, la recette vérifie son empreinte et son contenu puis renvoie son chemin. La recette utilise `flock` pour éviter les doublons quand deux tentatives se chevauchent. Sans horodatage explicite, chaque exécution crée une nouvelle observation.
+* `just ingest` vérifie le SHA-256 de chaque archive et importe les captures dans `data/infoarbo.duckdb`. Chaque capture et ses fiches sont enregistrées dans une même transaction. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
 * Les vues `effectifs_mensuels`, `bilan_annuel` et `distributions_dhp` fournissent les données à tracer. Dans la distribution, une ligne sans bornes indique un arrondissement sans mesure retenue. Les totaux de mesures retenues et écartées sont répétés pour chaque classe d’un même arrondissement et d’une même capture.
 
 ```sh
 duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, ARROND;"
 ```
+
+### Statistiques par arrondissement
+
+Depuis `infoarbo/`, lance `just basic_stat` pour analyser `data/arbres-publics.csv`. Tu peux aussi passer le chemin d’un autre CSV ou d’une capture à `just basic_stat fichier.csv` pour reproduire une analyse sur la même version du relevé.
+
+Le premier tableau classe les arrondissements par DHP moyen décroissant. Il indique le nombre de fiches avec une mesure valide, la moyenne, la médiane et la proportion de mesures d’au moins 60 cm. Le calcul retient les DHP positifs et finis associés à un nom d’arrondissement renseigné. Chaque ligne admissible compte pour une fiche.
+
+Le deuxième tableau rapproche ces mesures des indices de canopée 2019 par arrondissement et indique la couverture du rapprochement. Il lit les 19 valeurs publiées au tableau 1 du rapport *Scénarisation de la plantation de 500 000 nouveaux arbres sur le territoire de la Ville de Montréal*, page imprimée 6, transcrites dans `references/canopee-2019.csv`. Le GeoJSON téléchargé par `just sync` fournit les géométries de la canopée pour les analyses spatiales. Les noms sont rapprochés après normalisation des accents, de la casse et de la ponctuation. L’indice couvre la canopée des arbres publics et privés, tandis que le DHP décrit les arbres publics recensés dans le CSV choisi. [Tableau 1 du rapport](https://aapq.org/wp-content/uploads/2023/05/Scenarisation-de-la-plantation-de-500-000-nouveaux-arbres-sur-le-territoire-de-la-Ville-de-Montreal.pdf#page=14) · [Données géoréférencées de la CMM](https://observatoire.cmm.qc.ca/produits/donnees-georeferencees/#indice-canopee-metropolitain)
 
 ### Frontend
 * L’interface prévue pourra lire des exports CSV ou JSON issus des requêtes DuckDB pour tracer les graphiques.
