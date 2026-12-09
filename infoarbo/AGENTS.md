@@ -9,6 +9,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `README.md` définit les fonctionnalités attendues. Suis ses règles de
   sélection des captures et de calcul des indicateurs.
 - `justfile` regroupe les commandes de capture, d’ingestion et de tracé.
+- `deps.sh` regroupe l’installation des dépendances pour `just deps`,
+  `just pre-graphiques` et `just pre-tests`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
   les vues.
 - `graphiques.py` trace les graphiques de la dernière capture avec Matplotlib.
@@ -50,6 +52,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 Exécute les commandes suivantes depuis `infoarbo/`.
 
 - `just --list` affiche les recettes disponibles.
+- `just deps` installe les outils système manquants, prépare `venv/`
+  et crée `data/` et `result/`. `just all` commence par cette recette.
 - `just sync` télécharge les sources de `urls.txt` dans `data/`. Pour
   télécharger un seul fichier, indique le dossier et le nom du fichier.
 - `just list-champs` vérifie le schéma du CSV local.
@@ -60,7 +64,7 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just ingest` importe les captures dans `data/infoarbo.duckdb`.
 - `just ingest /chemin/verification.duckdb` importe les captures dans
   une base de vérification.
-- `just pre-graphiques` installe Matplotlib dans `venv/`.
+- `just pre-graphiques` installe Matplotlib et NumPy dans `venv/`.
 - `just graphiques` génère les deux PNG de la dernière capture.
 - `just LISSAGE_DHP=8 graphiques` règle le lissage du joyplot à 8 cm.
 - `just sync data liste-arrondissements.csv` télécharge le référentiel
@@ -89,5 +93,6 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 
 - Écris des tests pytest pour chaque fonctionnalité et utilise
   `pytest.mark.parametrize` lorsque plusieurs cas vérifient le même comportement.
-- Lance `just pre-tests` pour installer les dépendances de la suite.
+- Lance `just deps` pour préparer l’environnement de test.
+  `just pre-tests` installe seulement ses bibliothèques Python.
 - Depuis `infoarbo/`, vérifie que `just test` réussit avant de créer un commit.

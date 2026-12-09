@@ -116,6 +116,40 @@ class TestInfoArbo:
             f"exit {exit_code}\n",
         )
 
+    def test_installe_les_dependances_manquantes_et_peut_rejouer(self):
+        shutil.copyfile(PROJECT / "deps.sh", self.root / "deps.sh")
+        just = shutil.which("just")
+        for name in ("bash", "wget", "awk", "flock", "sha256sum", "mkdir"):
+            (self.bin_dir / name).symlink_to(shutil.which(name))
+        self.env["PATH"] = str(self.bin_dir)
+        self.executable("sudo", '#!/bin/bash\nexec "$@"\n')
+        self.executable("apt-get", (
+            '#!/bin/bash\nset -eu\nprintf "%s\\n" "$*" >> apt.log\n'
+            'if [[ "$1" == install ]]; then /bin/ln -s /bin/true bin/csvcut; fi\n'
+        ))
+        self.executable("python3", (
+            '#!/bin/bash\nset -eu\n[[ "$*" == "-m venv venv" ]] || exit 1\n'
+            'mkdir -p venv/bin\n/bin/cp bin/python-venv venv/bin/python3\n'
+        ))
+        self.executable("python-venv", (
+            '#!/bin/bash\nset -eu\n[[ "$*" != "-m pip --version" ]] || exit 0\n'
+            'printf "%s\\n" "$*" >> pip.log\n'
+            'if [[ "$*" == "-m pip install duckdb-cli" ]]; then /bin/ln -s /bin/true venv/bin/duckdb; fi\n'
+        ))
+
+        for _ in range(2):
+            self.command(just, "deps", "données locales", "résultats locaux")
+        assert (self.root / "données locales").is_dir()
+        assert (self.root / "résultats locaux").is_dir()
+        update, install = (self.root / "apt.log").read_text().splitlines()
+        assert update == "update"
+        assert install.split()[:4] == ["install", "-y", "csvkit", "python3-venv"]
+        assert (self.root / "pip.log").read_text().splitlines() == [
+            "-m pip install matplotlib numpy pytest",
+            "-m pip install duckdb-cli",
+            "-m pip install matplotlib numpy pytest",
+        ]
+
     def test_synchronise_les_deux_sources(self):
         content = inventory_csv({"DHP": 10})
         self.substitute_wget(content)

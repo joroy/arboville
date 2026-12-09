@@ -31,6 +31,19 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 * **Joyplot du DHP** — Comparer la distribution des diamètres à hauteur de poitrine par arrondissement pour une capture donnée. Utiliser des classes communes de 5 cm, borne supérieure exclue. Exclure les valeurs manquantes, non positives ou non finies et afficher le nombre de mesures retenues et écartées.
 
 ## Utilisation
+
+### Installation
+
+Sur Ubuntu, avec `just` installé, lance cette commande depuis `infoarbo/`.
+
+```sh
+just deps
+```
+
+La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv` et `csvkit`, qui fournit `csvcut`. Il installe Matplotlib, NumPy et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
+
+Les recettes trouvent automatiquement les exécutables de `venv/bin/`. APT demande des droits administrateur si des paquets système manquent. `just deps` peut être relancée. `just all` l’exécute avant la synchronisation et l’export des essences.
+
 ### Backend
 * `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv`, `canopee-2019.zip` et `liste-arrondissements.csv`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
 * `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une fiche et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
@@ -39,7 +52,7 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 * Les vues `effectifs_mensuels`, `bilan_annuel` et `distributions_dhp` fournissent les données à tracer. Dans la distribution, une ligne sans bornes indique un arrondissement sans mesure retenue. Les totaux de mesures retenues et écartées sont répétés pour chaque classe d’un même arrondissement et d’une même capture.
 
 ```sh
-duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, ARROND;"
+PATH="$PATH:$PWD/venv/bin" duckdb data/infoarbo.duckdb -c "SELECT * FROM effectifs_mensuels ORDER BY mois, ARROND;"
 ```
 
 ### Statistiques par arrondissement
@@ -76,7 +89,7 @@ La canopée de 2019 reste disponible comme référence dans `basic_stat` et le j
 
 ### Graphiques statiques
 
-Depuis `infoarbo/`, lance `just pre-graphiques` une première fois pour installer Matplotlib dans `venv/`. Cette recette requiert la prise en charge de `venv` et de `pip` par Python 3. Ensuite, lance `just ingest`, puis `just graphiques`.
+Depuis `infoarbo/`, après `just deps`, lance `just ingest`, puis `just graphiques`. La recette `just pre-graphiques` installe uniquement les bibliothèques Python nécessaires aux graphiques si DuckDB et Python avec `venv` sont déjà disponibles.
 
 La recette produit deux PNG pour la dernière capture du relevé arboricole. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
 
@@ -87,4 +100,4 @@ Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LIS
 
 ### Tests
 
-Depuis `infoarbo/`, lance `just pre-tests` une première fois pour installer Matplotlib et pytest dans `venv/`, puis `just test` avec DuckDB installé. La suite pytest utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne après l’installation des dépendances.
+Depuis `infoarbo/`, lance `just test` après `just deps`. Si les outils système et DuckDB sont déjà disponibles, `just pre-tests` suffit pour installer les bibliothèques Python de la suite dans `venv/`. La suite pytest utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne après l’installation des dépendances.

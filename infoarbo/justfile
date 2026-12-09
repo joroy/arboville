@@ -8,6 +8,7 @@ RESULT_DIR  := "result"
 URLS     := "urls.txt"
 CAPTURE_UTC_PATTERN := "[0-9]{8}T[0-9]{15}Z"
 PYTHON   := if path_exists("venv/bin/python3") == "true" { "venv/bin/python3" } else { "python3" }
+export PATH := env("PATH") + ":" + (justfile_directory() / "venv" / "bin")
 export LISSAGE_DHP := "5"
 
 default:
@@ -16,13 +17,12 @@ default:
 test:
     MPLBACKEND=Agg "{{PYTHON}}" -B -m pytest -v tests
 
-pre-tests: pre-graphiques
-    venv/bin/python3 -m pip install pytest
+pre-tests:
+    bash deps.sh tests
 
-# Installe Matplotlib dans un environnement Python local.
+# Installe Matplotlib et NumPy dans un environnement Python local.
 pre-graphiques:
-    if ! venv/bin/python3 -m pip --version >/dev/null 2>&1; then python3 -m venv venv; fi
-    venv/bin/python3 -m pip install matplotlib
+    bash deps.sh graphiques
 
 # Trace le joyplot du DHP et le nombre de fiches d’arbres de la dernière capture.
 [positional-arguments]
@@ -42,11 +42,12 @@ suivi-graphique acronyme periode="mensuel" database=(DATA_DIR / "infoarbo.duckdb
     just suivi "$3" "$4"
     MPLBACKEND=Agg "{{PYTHON}}" suivi.py "$1" "$2" "$4"
 
-all: pre sync siglenom-cdn
+all: deps sync siglenom-cdn
 
-pre:
-    # curl https://install.duckdb.org | sh
-    mkdir -p {{DATA_DIR}} {{RESULT_DIR}}
+# Installe les dépendances d’InfoArbo sur Ubuntu et prépare les dossiers locaux.
+[positional-arguments]
+deps destination_donnees=DATA_DIR destination_resultats=RESULT_DIR:
+    bash deps.sh complet "$1" "$2"
 
 [positional-arguments]
 sync destination=DATA_DIR fichier="":
