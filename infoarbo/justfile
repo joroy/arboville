@@ -14,7 +14,10 @@ default:
     @just --list
 
 test:
-    MPLBACKEND=Agg "{{PYTHON}}" -B -m unittest discover -s tests -v
+    MPLBACKEND=Agg "{{PYTHON}}" -B -m pytest -v tests
+
+pre-tests: pre-graphiques
+    venv/bin/python3 -m pip install pytest
 
 # Installe Matplotlib dans un environnement Python local.
 pre-graphiques:

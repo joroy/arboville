@@ -16,3 +16,6 @@ Ces consignes s’appliquent à l’ensemble du dépôt.
   Rejouer la même opération doit laisser le même résultat sans créer de
   doublon. Distingue une relance d’une action qui crée volontairement un
   nouveau résultat.
+
+## Tests
+- Les tests doivent être écrit avec pytest, utiliser paramétrisations avec pytest.mark.parametrize si possible

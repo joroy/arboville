@@ -4,15 +4,15 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
-import tempfile
-import unittest
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
 import numpy as np
+import pytest
 
 from graphiques import draw_arbres_recenses, draw_dhp, read_latest_capture, smooth_dhp
 
@@ -36,11 +36,10 @@ def inventory_csv(*rows, columns=COLUMNS):
     return output.getvalue().encode("utf-8")
 
 
-class InfoArboTests(unittest.TestCase):
-    def setUp(self):
-        workspace = tempfile.TemporaryDirectory(prefix="infoarbo-test-")
-        self.addCleanup(workspace.cleanup)
-        self.root = Path(workspace.name)
+class TestInfoArbo:
+    @pytest.fixture(autouse=True)
+    def workspace(self, tmp_path):
+        self.root = tmp_path
         for filename in ("justfile", "schema.sql", "ingest.sql"):
             shutil.copyfile(PROJECT / filename, self.root / filename)
 
@@ -64,9 +63,9 @@ class InfoArboTests(unittest.TestCase):
             timeout=30,
         )
         if succeeds:
-            self.assertEqual(result.returncode, 0, result.stderr)
+            assert result.returncode == 0, result.stderr
         else:
-            self.assertNotEqual(result.returncode, 0, result.stdout)
+            assert result.returncode != 0, result.stdout
         return result
 
     def query(self, sql):
@@ -121,16 +120,14 @@ class InfoArboTests(unittest.TestCase):
         content = inventory_csv({"DHP": 10})
         self.substitute_wget(content)
         self.command("just", "sync")
-        self.assertEqual((self.root / "data" / "arbres-publics.csv").read_bytes(), content)
-        self.assertEqual(
-            (self.root / "data" / "canopee-2019.zip").read_text(), "archive simulée"
-        )
+        assert (self.root / "data" / "arbres-publics.csv").read_bytes() == content
+        assert (self.root / "data" / "canopee-2019.zip").read_text() == "archive simulée"
 
     def test_synchronise_une_seule_source_par_nom(self):
         self.substitute_wget(inventory_csv({"DHP": 10}))
         destination = self.root / "sources isolées"
         self.command("just", "sync", str(destination), "canopee-2019.zip")
-        self.assertEqual([path.name for path in destination.iterdir()], ["canopee-2019.zip"])
+        assert [path.name for path in destination.iterdir()] == ["canopee-2019.zip"]
         self.command("just", "sync", str(destination), "inconnu.csv", succeeds=False)
 
     def test_archive_deux_captures_horodatees(self):
@@ -140,16 +137,14 @@ class InfoArboTests(unittest.TestCase):
             self.command("just", "snapshot")
 
         archives = sorted(self.snapshots.iterdir())
-        self.assertEqual(len(archives), 2)
+        assert len(archives) == 2
         checksum = hashlib.sha256(content).hexdigest()
         for archive in archives:
-            self.assertRegex(
-                archive.name, rf"^arbres-publics-[0-9]{{8}}T[0-9]{{15}}Z-{checksum}\.csv$"
-            )
-            self.assertEqual(archive.read_bytes(), content)
+            assert re.search(rf"^arbres-publics-[0-9]{{8}}T[0-9]{{15}}Z-{checksum}\.csv$", archive.name)
+            assert archive.read_bytes() == content
         self.ingest()
-        self.assertEqual(self.query("SELECT count(*) FROM captures"), [["2"]])
-        self.assertEqual(self.query("SELECT count(*) FROM inventaire"), [["1"]])
+        assert self.query("SELECT count(*) FROM captures") == [["2"]]
+        assert self.query("SELECT count(*) FROM inventaire") == [["1"]]
 
     def test_snapshot_rejoue_le_meme_horodatage_meme_en_parallele(self):
         captured_at = "20240101T120000000000000Z"
@@ -159,66 +154,66 @@ class InfoArboTests(unittest.TestCase):
             first = workers.submit(self.command, "just", "snapshot", captured_at)
             second = workers.submit(self.command, "just", "snapshot", captured_at)
             path = first.result().stdout.strip()
-            self.assertEqual(second.result().stdout.strip(), path)
+            assert second.result().stdout.strip() == path
 
         archive = self.root / path
-        self.assertEqual(list(self.snapshots.iterdir()), [archive])
-        self.assertEqual(archive.read_bytes(), content)
+        assert list(self.snapshots.iterdir()) == [archive]
+        assert archive.read_bytes() == content
 
         self.substitute_wget(inventory_csv({"DHP": 20}))
         retry = self.command("just", "snapshot", captured_at)
-        self.assertEqual(retry.stdout.strip(), path)
-        self.assertEqual(
-            (self.root / "telechargements.log").read_text().splitlines(), ["arbres-publics.csv"]
-        )
-        self.assertEqual(archive.read_bytes(), content)
+        assert retry.stdout.strip() == path
+        assert (self.root / "telechargements.log").read_text().splitlines() == ["arbres-publics.csv"]
+        assert archive.read_bytes() == content
 
         archive.write_bytes(inventory_csv({"DHP": 20}))
         retry = self.command("just", "snapshot", captured_at, succeeds=False)
-        self.assertIn("Empreinte SHA-256 invalide", retry.stderr)
-        self.assertEqual(list(self.snapshots.iterdir()), [archive])
+        assert "Empreinte SHA-256 invalide" in retry.stderr
+        assert list(self.snapshots.iterdir()) == [archive]
 
     def test_snapshot_reessaie_apres_un_echec_avec_le_meme_horodatage(self):
         captured_at = "20240101T120000123456789Z"
         content = inventory_csv({"DHP": 10})
         self.substitute_wget(content, exit_code=4)
         self.command("just", "snapshot", captured_at, succeeds=False)
-        self.assertEqual(list(self.snapshots.iterdir()), [])
+        assert list(self.snapshots.iterdir()) == []
 
         self.substitute_wget(content)
         self.command("just", "snapshot", captured_at)
         self.ingest()
-        self.assertEqual(
-            self.query("SELECT timezone('UTC', capture_utc), nb_lignes FROM captures"),
-            [["2024-01-01 12:00:00.123456", "1"]],
-        )
+        assert self.query("SELECT timezone('UTC', capture_utc), nb_lignes FROM captures") == [
+            ["2024-01-01 12:00:00.123456", "1"],
+        ]
 
-    def test_snapshot_echoue_sans_laisser_de_fichier(self):
+    @pytest.mark.parametrize(
+        "content, exit_code",
+        [
+            pytest.param(b"DHP\n5\n", 0, id="schema_inattendu"),
+            pytest.param(inventory_csv(), 0, id="csv_vide"),
+            pytest.param(inventory_csv({"DHP": 5}), 4, id="echec_telechargement"),
+        ],
+    )
+    def test_snapshot_echoue_sans_laisser_de_fichier(self, content, exit_code):
         valid = inventory_csv({"DHP": 5})
         previous = self.archive("20240101T120000000000000", valid)
-        for content, exit_code in (
-            (b"DHP\n5\n", 0),
-            (inventory_csv(), 0),
-            (valid, 4),
-        ):
-            with self.subTest(content=content[:20], exit_code=exit_code):
-                self.substitute_wget(content, exit_code)
-                self.command("just", "snapshot", succeeds=False)
-                self.assertEqual(list(self.snapshots.iterdir()), [previous])
-                self.assertEqual(previous.read_bytes(), valid)
+        self.substitute_wget(content, exit_code)
+        self.command("just", "snapshot", succeeds=False)
+        assert list(self.snapshots.iterdir()) == [previous]
+        assert previous.read_bytes() == valid
 
-    def test_snapshot_rejette_un_schema_incomplet_et_des_valeurs_invalides(self):
-        valid = inventory_csv({"DHP": 5})
-        for label, content in (
-            ("colonne absente", inventory_csv({"DHP": 5}, columns=COLUMNS[:-1])),
-            ("date invalide", inventory_csv({"DHP": 5}, {"Date_Releve": "impossible"})),
-            ("nombre invalide", inventory_csv({"DHP": 5}, {"Coord_X": "invalide"})),
-            ("ligne tronquée", valid + b"1,2,3\n"),
-        ):
-            with self.subTest(label=label):
-                self.substitute_wget(content)
-                self.command("just", "snapshot", succeeds=False)
-                self.assertEqual(list(self.snapshots.iterdir()), [])
+    @pytest.mark.parametrize(
+        "content",
+        [
+            pytest.param(inventory_csv({"DHP": 5}, columns=COLUMNS[:-1]), id="colonne_absente"),
+            pytest.param(inventory_csv({"DHP": 5}, {"Date_Releve": "impossible"}), id="date_invalide"),
+            pytest.param(inventory_csv({"DHP": 5}, {"Coord_X": "invalide"}), id="nombre_invalide"),
+            pytest.param(inventory_csv({"DHP": 5}) + b"1,2,3\n", id="ligne_tronquee"),
+        ],
+    )
+    def test_snapshot_rejette_un_schema_incomplet_et_des_valeurs_invalides(self, content):
+        self.substitute_wget(content)
+        self.command("just", "snapshot", succeeds=False)
+        assert list(self.snapshots.iterdir()) == []
 
     def test_ingestion_deduplique_le_contenu_et_preserve_les_captures(self):
         content = inventory_csv({"DHP": 5}, {"DHP": 8})
@@ -233,38 +228,39 @@ class InfoArboTests(unittest.TestCase):
         ]
         for _ in range(2):
             self.ingest()
-            self.assertEqual(
-                self.query(
-                    "SELECT chemin, timezone('UTC', capture_utc)::DATE, sha256, nb_lignes "
-                    "FROM captures ORDER BY chemin"
-                ),
-                expected_captures,
-            )
-            self.assertEqual(self.query("SELECT count(*) FROM inventaire"), [["2"]])
+            assert self.query(
+                "SELECT chemin, timezone('UTC', capture_utc)::DATE, sha256, nb_lignes "
+                "FROM captures ORDER BY chemin"
+            ) == expected_captures
+            assert self.query("SELECT count(*) FROM inventaire") == [["2"]]
 
-    def test_ingestion_rejette_une_archive_invalide_sans_import_partiel(self):
+    @pytest.mark.parametrize(
+        "content, checksum, message",
+        [
+            pytest.param(inventory_csv({"DHP": 5}), "0" * 64, "Empreinte SHA-256 invalide", id="sha256"),
+            pytest.param(b"DHP\n5\n", None, "Schéma CSV inattendu", id="schema"),
+            pytest.param(inventory_csv({"DHP": 5}, {"DHP": "invalide"}), None, "invalide", id="dhp"),
+            pytest.param(inventory_csv(), None, None, id="csv_vide"),
+            pytest.param(inventory_csv({"DHP": 5}) + b"1,2,3\n", None, None, id="ligne_tronquee"),
+        ],
+    )
+    def test_ingestion_rejette_une_archive_invalide_sans_import_partiel(self, content, checksum, message):
+        self.archive("20240101T120000000000000", inventory_csv({"DHP": 8}))
+        self.ingest()
+        self.archive("20240102T120000000000000", content, checksum)
+        result = self.ingest(succeeds=False)
+        if message:
+            assert message in result.stderr
+        assert self.query("SELECT nb_lignes FROM captures") == [["1"]]
+        assert self.query("SELECT DHP FROM inventaire") == [["8.0"]]
+
+    def test_ingestion_rejette_une_archive_deja_importee_puis_modifiee(self):
         previous = self.archive("20240101T120000000000000", inventory_csv({"DHP": 8}))
         self.ingest()
-        for content, checksum, message in (
-            (inventory_csv({"DHP": 5}), "0" * 64, "Empreinte SHA-256 invalide"),
-            (b"DHP\n5\n", None, "Schéma CSV inattendu"),
-            (inventory_csv({"DHP": 5}, {"DHP": "invalide"}), None, "invalide"),
-            (inventory_csv(), None, None),
-            (inventory_csv({"DHP": 5}) + b"1,2,3\n", None, None),
-        ):
-            with self.subTest(content=content[-30:], message=message):
-                invalid = self.archive("20240102T120000000000000", content, checksum)
-                result = self.ingest(succeeds=False)
-                if message:
-                    self.assertIn(message, result.stderr)
-                self.assertEqual(self.query("SELECT nb_lignes FROM captures"), [["1"]])
-                self.assertEqual(self.query("SELECT DHP FROM inventaire"), [["8.0"]])
-                invalid.unlink()
-
         previous.write_bytes(inventory_csv({"DHP": 10}))
-        self.assertIn("Empreinte SHA-256 invalide", self.ingest(succeeds=False).stderr)
-        self.assertEqual(self.query("SELECT nb_lignes FROM captures"), [["1"]])
-        self.assertEqual(self.query("SELECT DHP FROM inventaire"), [["8.0"]])
+        assert "Empreinte SHA-256 invalide" in self.ingest(succeeds=False).stderr
+        assert self.query("SELECT nb_lignes FROM captures") == [["1"]]
+        assert self.query("SELECT DHP FROM inventaire") == [["8.0"]]
 
     def test_ingestion_conserve_les_fiches_et_le_nombre_de_lignes_par_capture(self):
         original = {"DHP": 5, "No_civique": "0012"}
@@ -274,33 +270,33 @@ class InfoArboTests(unittest.TestCase):
         second = self.archive("20240102T120000000000000", inventory_csv(revised, revised))
         self.ingest()
 
-        self.assertEqual(
-            self.query(
-                "SELECT chemin, nb_lignes, count(inventaire.sha256) "
-                "FROM captures LEFT JOIN inventaire USING (sha256) "
-                "GROUP BY chemin, nb_lignes ORDER BY chemin"
-            ),
-            [[str(first.relative_to(self.root)), "1", "1"],
-             [str(second.relative_to(self.root)), "2", "2"]],
-        )
-        self.assertEqual(
-            self.query("SELECT EMP_NO, No_civique, DHP FROM inventaire ORDER BY DHP"),
-            [["1", "0012", "5.0"], ["1", "0012", "8.0"], ["1", "0012", "8.0"]],
-        )
+        assert self.query(
+            "SELECT chemin, nb_lignes, count(inventaire.sha256) "
+            "FROM captures LEFT JOIN inventaire USING (sha256) "
+            "GROUP BY chemin, nb_lignes ORDER BY chemin"
+        ) == [
+            [str(first.relative_to(self.root)), "1", "1"],
+            [str(second.relative_to(self.root)), "2", "2"],
+        ]
+        assert self.query("SELECT EMP_NO, No_civique, DHP FROM inventaire ORDER BY DHP") == [
+            ["1", "0012", "5.0"],
+            ["1", "0012", "8.0"],
+            ["1", "0012", "8.0"],
+        ]
 
     def test_arbres_recenses_par_mois_derniere_capture_et_lacune(self):
         self.archive("20240101T120000000000000", inventory_csv({"DHP": 5}))
         self.archive("20240201T020000000000000", inventory_csv({"DHP": 5}, {"DHP": 8}))
         self.archive("20240301T120000000000000", inventory_csv({"DHP": 5}))
         self.ingest()
-        self.assertEqual(
-            self.query(
-                "SELECT mois, timezone('UTC', capture_utc)::DATE, nb_arbres "
-                "FROM effectifs_mensuels WHERE ARROND = 7 ORDER BY mois"
-            ),
-            [["2024-01-01", "2024-02-01", "2"], ["2024-02-01", "", ""],
-             ["2024-03-01", "2024-03-01", "1"]],
-        )
+        assert self.query(
+            "SELECT mois, timezone('UTC', capture_utc)::DATE, nb_arbres "
+            "FROM effectifs_mensuels WHERE ARROND = 7 ORDER BY mois"
+        ) == [
+            ["2024-01-01", "2024-02-01", "2"],
+            ["2024-02-01", "", ""],
+            ["2024-03-01", "2024-03-01", "1"],
+        ]
 
     def test_bilan_annuel_compare_les_derniers_comptages(self):
         for date, count in (
@@ -311,35 +307,33 @@ class InfoArboTests(unittest.TestCase):
         ):
             self.archive(date, inventory_csv(*([{"DHP": 5}] * count)))
         self.ingest()
-        self.assertEqual(
-            self.query(
-                "SELECT annee, timezone('UTC', capture_utc)::DATE, nb_arbres, "
-                "timezone('UTC', capture_precedente_utc)::DATE, nb_arbres_precedent, ecart "
-                "FROM bilan_annuel WHERE ARROND = 7 ORDER BY annee"
-            ),
-            [["2023", "2023-12-31", "1", "", "", ""],
-             ["2024", "2025-01-01", "3", "2023-12-31", "1", "2"],
-             ["2025", "", "", "2025-01-01", "3", ""],
-             ["2026", "2026-01-01", "4", "", "", ""]],
-        )
+        assert self.query(
+            "SELECT annee, timezone('UTC', capture_utc)::DATE, nb_arbres, "
+            "timezone('UTC', capture_precedente_utc)::DATE, nb_arbres_precedent, ecart "
+            "FROM bilan_annuel WHERE ARROND = 7 ORDER BY annee"
+        ) == [
+            ["2023", "2023-12-31", "1", "", "", ""],
+            ["2024", "2025-01-01", "3", "2023-12-31", "1", "2"],
+            ["2025", "", "", "2025-01-01", "3", ""],
+            ["2026", "2026-01-01", "4", "", "", ""],
+        ]
 
     def test_distributions_dhp_bornes_et_valeurs_ecartees(self):
         rows = [{"DHP": dhp} for dhp in (4.99, 5, 9.99, 10, None, 0, -1, "NaN", "inf")]
         rows.append({"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0})
         self.archive("20240101T120000000000000", inventory_csv(*rows))
         self.ingest()
-        self.assertEqual(
-            self.query(
-                "SELECT ARROND, dhp_min, dhp_max, nb_arbres, dhp_retenus, dhp_ecartes "
-                "FROM distributions_dhp ORDER BY ARROND, dhp_min"
-            ),
-            [["7", "0.0", "5.0", "1", "4", "5"],
-             ["7", "5.0", "10.0", "2", "4", "5"],
-             ["7", "10.0", "15.0", "1", "4", "5"],
-             ["8", "", "", "0", "0", "1"]],
-        )
+        assert self.query(
+            "SELECT ARROND, dhp_min, dhp_max, nb_arbres, dhp_retenus, dhp_ecartes "
+            "FROM distributions_dhp ORDER BY ARROND, dhp_min"
+        ) == [
+            ["7", "0.0", "5.0", "1", "4", "5"],
+            ["7", "5.0", "10.0", "2", "4", "5"],
+            ["7", "10.0", "15.0", "1", "4", "5"],
+            ["8", "", "", "0", "0", "1"],
+        ]
 
-    def test_graphiques_de_la_derniere_capture(self):
+    def test_graphiques_de_la_derniere_capture(self, request):
         self.archive("20240101T120000000000000", inventory_csv({"DHP": 15}))
         self.archive(
             "20240201T020000000000000",
@@ -354,23 +348,20 @@ class InfoArboTests(unittest.TestCase):
         )
         self.ingest()
         capture = read_latest_capture(self.database)
-        self.assertEqual(capture["date_capture"], "2024-01-31 à 21:00:00")
-        self.assertEqual([row["nb_fiches"] for row in capture["arbres_recenses"]], [5, 1])
+        assert capture["date_capture"] == "2024-01-31 à 21:00:00"
+        assert [row["nb_fiches"] for row in capture["arbres_recenses"]] == [5, 1]
         figure = draw_arbres_recenses(capture["arbres_recenses"], capture["date_capture"])
-        self.addCleanup(plt.close, figure)
-        self.assertTrue(figure.axes[0].get_title(loc="left").startswith("Arbres recensés par arrondissement\n"))
-        self.assertEqual(figure.axes[0].get_xlabel(), "Nombre de fiches d’arbres")
+        request.addfinalizer(lambda: plt.close(figure))
+        assert figure.axes[0].get_title(loc="left").startswith("Arbres recensés par arrondissement\n")
+        assert figure.axes[0].get_xlabel() == "Nombre de fiches d’arbres"
         borough_rows = [row for row in capture["distributions"] if row["arrond"] == 7]
-        self.assertEqual(
-            [(row["debut"], row["nb_fiches"]) for row in borough_rows],
-            [(5, 1), (20, 1), (155, 2)],
-        )
+        assert [(row["debut"], row["nb_fiches"]) for row in borough_rows] == [(5, 1), (20, 1), (155, 2)]
         joyplot = draw_dhp(capture["distributions"], capture["date_capture"], 5)
-        self.addCleanup(plt.close, joyplot)
+        request.addfinalizer(lambda: plt.close(joyplot))
         axis = joyplot.axes[0]
         palette = axis.images[0].get_cmap()
-        self.assertEqual([to_hex(palette(value)) for value in (0.0, 1.0)], ["#097d6c", "#d0f3ee"])
-        self.assertEqual(to_hex(axis.lines[0].get_color()), "#075b4f")
+        assert [to_hex(palette(value)) for value in (0.0, 1.0)] == ["#097d6c", "#d0f3ee"]
+        assert to_hex(axis.lines[0].get_color()) == "#075b4f"
         ticks = axis.get_xticks()
         np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 150)], np.arange(0, 151, 10))
 
@@ -381,7 +372,7 @@ class InfoArboTests(unittest.TestCase):
         )
         for name in ("arbres-recenses-par-arrondissement.png", "distribution-dhp.png"):
             with (destination / name).open("rb") as image:
-                self.assertEqual(image.read(8), b"\x89PNG\r\n\x1a\n")
+                assert image.read(8) == b"\x89PNG\r\n\x1a\n"
 
     def test_graphiques_signale_une_base_sans_capture(self):
         self.ingest()
@@ -390,8 +381,8 @@ class InfoArboTests(unittest.TestCase):
             sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(destination),
             succeeds=False,
         )
-        self.assertIn("La base ne contient aucune capture", result.stderr)
-        self.assertFalse(destination.exists())
+        assert "La base ne contient aucune capture" in result.stderr
+        assert not destination.exists()
 
     def test_lissage_etale_les_pics_et_conserve_la_masse(self):
         grid = np.linspace(0, 100, 401)
@@ -402,10 +393,10 @@ class InfoArboTests(unittest.TestCase):
         narrow = smooth_dhp(bins, grid, 3)
         wide = smooth_dhp(bins, grid, 8)
 
-        self.assertLess(wide.max(), narrow.max())
+        assert wide.max() < narrow.max()
         for density in (narrow, wide):
             integral = np.sum((density[:-1] + density[1:]) / 2 * np.diff(grid))
-            self.assertAlmostEqual(integral, 100, places=5)
+            assert integral == pytest.approx(100, abs=5e-6, rel=0)
         np.testing.assert_array_equal(smooth_dhp([{"debut": None}], grid, 5), np.zeros_like(grid))
 
     def test_graphiques_refuse_un_lissage_invalide(self):
@@ -413,7 +404,7 @@ class InfoArboTests(unittest.TestCase):
             sys.executable, str(PROJECT / "graphiques.py"), str(self.database), str(self.root),
             "--lissage", "0", succeeds=False,
         )
-        self.assertIn("--lissage attend une largeur finie", result.stderr)
+        assert "--lissage attend une largeur finie" in result.stderr
 
     def test_requetes_du_csv_local(self):
         oak = {"Sigle": "QU", "Essence_latin": "Quercus", "Essence_fr": "Chêne"}
@@ -423,20 +414,19 @@ class InfoArboTests(unittest.TestCase):
             inventory_csv(oak, oak, maple)
         )
 
-        self.assertIn("EMP_NO", self.command("just", "list-champs").stdout)
+        assert "EMP_NO" in self.command("just", "list-champs").stdout
         for label in ("CDN", "Autre"):
-            self.assertIn(label, self.command("just", "list-arrond").stdout)
+            assert label in self.command("just", "list-arrond").stdout
         by_borough = self.command("just", "count-arbres-par-arrond").stdout
-        self.assertRegex(by_borough, r"CDN\s*│\s*2")
-        self.assertRegex(by_borough, r"Autre\s*│\s*1")
-        self.assertRegex(self.command("just", "count-arbres").stdout, r"│\s*3\s*│")
-        self.assertIn("Chêne", self.command("just", "list-essence", "7").stdout)
+        assert re.search(r"CDN\s*│\s*2", by_borough)
+        assert re.search(r"Autre\s*│\s*1", by_borough)
+        assert re.search(r"│\s*3\s*│", self.command("just", "count-arbres").stdout)
+        assert "Chêne" in self.command("just", "list-essence", "7").stdout
         export = self.command("just", "list-essence-csv", "7").stdout
-        self.assertEqual(
-            list(csv.reader(io.StringIO(export))),
-            [["Sigle", "Essence_latin", "Essence_fr", "count_star()"],
-             ["QU", "Quercus", "Chêne", "2"]],
-        )
+        assert list(csv.reader(io.StringIO(export))) == [
+            ["Sigle", "Essence_latin", "Essence_fr", "count_star()"],
+            ["QU", "Quercus", "Chêne", "2"],
+        ]
 
     def test_statistiques_dhp_et_rapprochement_canopee(self):
         shutil.copyfile(PROJECT / "basic_stat.sql", self.root / "basic_stat.sql")
@@ -454,14 +444,14 @@ class InfoArboTests(unittest.TestCase):
 
         report = self.command("just", "basic_stat", str(source)).stdout
         stats, comparison = report.split("Comparaison avec la canopée de 2019")
-        self.assertRegex(stats, rf"{cdn}\s*│\s*3\s*│\s*30\.0\s*│\s*20\.0\s*│\s*33\.3")
-        self.assertRegex(comparison, rf"{cdn}\s*│\s*26\.1\s*│\s*30\.0\s*│\s*33\.3")
-        self.assertRegex(comparison, r"Lachine\s*│\s*13\.1\s*│\s*24\.0\s*│\s*0\.0")
-        self.assertLess(stats.index("Autre"), stats.index(cdn))
-        self.assertLess(stats.index(cdn), stats.index("Lachine"))
-        self.assertNotIn("Verdun", report)
-        self.assertNotIn("Autre", comparison)
-        self.assertIn("2 / 19", comparison)
+        assert re.search(rf"{cdn}\s*│\s*3\s*│\s*30\.0\s*│\s*20\.0\s*│\s*33\.3", stats)
+        assert re.search(rf"{cdn}\s*│\s*26\.1\s*│\s*30\.0\s*│\s*33\.3", comparison)
+        assert re.search(r"Lachine\s*│\s*13\.1\s*│\s*24\.0\s*│\s*0\.0", comparison)
+        assert stats.index("Autre") < stats.index(cdn)
+        assert stats.index(cdn) < stats.index("Lachine")
+        assert "Verdun" not in report
+        assert "Autre" not in comparison
+        assert "2 / 19" in comparison
 
     def test_export_siglenom_produit_les_deux_csv(self):
         (self.root / "data" / "arbres-publics.csv").write_bytes(inventory_csv(
@@ -487,4 +477,4 @@ class InfoArboTests(unittest.TestCase):
              [["Sigle", "Essence_latin", "Essence_fr"], ["QU", "Quercus", "Chêne, rouge"]]),
         ):
             with (result_dir / filename).open(newline="", encoding="utf-8") as output:
-                self.assertEqual(list(csv.reader(output)), expected)
+                assert list(csv.reader(output)) == expected

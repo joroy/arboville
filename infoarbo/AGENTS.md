@@ -79,6 +79,7 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 
 ## Tests
 
-- Pour chaque fonctionnalités écrit une suite de tests correspondantes
-- Tous les tests doivent passer lors du commit d'une modification
-- Depuis `infoarbo/`, lance `just test` avant de créer un commit.
+- Écris des tests pytest pour chaque fonctionnalité et utilise
+  `pytest.mark.parametrize` lorsque plusieurs cas vérifient le même comportement.
+- Lance `just pre-tests` pour installer les dépendances de la suite.
+- Depuis `infoarbo/`, vérifie que `just test` réussit avant de créer un commit.

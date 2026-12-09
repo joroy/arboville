@@ -66,4 +66,4 @@ Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LIS
 
 ### Tests
 
-Depuis `infoarbo/`, lance `just test` avec Python 3, Matplotlib et DuckDB installés. La suite utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne.
+Depuis `infoarbo/`, lance `just pre-tests` une première fois pour installer Matplotlib et pytest dans `venv/`, puis `just test` avec DuckDB installé. La suite pytest utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne après l’installation des dépendances.
