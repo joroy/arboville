@@ -47,7 +47,7 @@ SELECT
             {'arrond': ARROND, 'nom': ARROND_NOM, 'debut': dhp_min, 'fin': dhp_max,
              'nb_fiches': nb_arbres, 'retenus': dhp_retenus::BIGINT,
              'ecartes': dhp_ecartes::BIGINT, 'dhp_moyen': dhp_moyen}
-            ORDER BY ARROND_NOM, ARROND, dhp_min
+            ORDER BY dhp_moyen DESC NULLS LAST, ARROND_NOM, ARROND, dhp_min
         )
         FROM distributions_dhp
         LEFT JOIN dhp_moyens ON code IS NOT DISTINCT FROM ARROND

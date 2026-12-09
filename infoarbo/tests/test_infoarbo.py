@@ -374,7 +374,9 @@ class TestInfoArbo:
         assert joyplot.axes[1].get_ylabel() == "DHP (cm)"
         assert joyplot.axes[1].get_ylim() == axis.get_xlim()
         mean_markers = next(item for item in axis.collections if item.get_label() == "DHP moyen")
-        np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [60, 113])
+        np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [113, 60])
+        assert axis.get_yticks().tolist() == [2, 1, 0]
+        assert axis.get_yticklabels()[-1].get_text().splitlines()[0] == "Autre"
         ticks = axis.get_xticks()
         np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 150)], np.arange(0, 151, 10))
 
