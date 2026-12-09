@@ -60,7 +60,7 @@ Depuis `infoarbo/`, lance `just pre-graphiques` une première fois pour installe
 La recette produit deux PNG pour la dernière capture du relevé arboricole. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
 
 * **Arbres recensés par arrondissement** — `result/arbres-recenses-par-arrondissement.png` affiche le « Nombre de fiches d’arbres ». Chaque ligne du CSV compte pour une fiche, même si son identifiant apparaît plusieurs fois.
-* **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB, avec un dégradé de couleur et un contour sombre. Tous les arrondissements partagent la même échelle. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique.
+* **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB. Le dégradé représente le diamètre en centimètres, du vert pour les petits DHP au mauve pour les grands, selon la barre de couleur commune à tous les arrondissements. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique.
 
 Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LISSAGE_DHP=8 graphiques` pour adoucir les pics ou `just LISSAGE_DHP=3 graphiques` pour mieux les distinguer.
 

@@ -6,19 +6,18 @@ from pathlib import Path
 import subprocess
 
 import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.ticker import FuncFormatter, MultipleLocator
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import LinearSegmentedColormap, Normalize
+from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 import numpy as np
 
 
 DHP_DISPLAY_LIMIT = 150
 DHP_STEP = 0.25
-
-# Sarcelles du thème CKAN de Montréal, dans assets/tailwind.config.js.
 DHP_COLORMAP = LinearSegmentedColormap.from_list(
-    "montreal-sarcelle", ["#097D6C", "#0CB097", "#87DFD3", "#D0F3EE"]
+    "dhp-vert-mauve",
+    [(0.0, "#097D6C"), (0.25, "#58B684"), (0.45, "#B38ACB"), (1.0, "#763E91")],
 )
-
 
 LATEST_CAPTURE_SQL = """
 WITH derniere_capture AS (
@@ -132,7 +131,9 @@ def draw_dhp(rows, date_capture, bandwidth):
     peak = max((density.max() for _, density in profiles), default=0) or 1
     ridge_height = 1.7
     positions = range(len(profiles) - 1, -1, -1)
-    gradient = np.sqrt(grid[None, :] / right)
+    color_scale = Normalize(vmin=0, vmax=right)
+    gradient = grid[None, :]
+    half_step = (grid[1] - grid[0]) / 2
     for index, (position, (_, density)) in enumerate(zip(positions, profiles)):
         relative_heights = density / peak
         if not density.any():
@@ -140,12 +141,13 @@ def draw_dhp(rows, date_capture, bandwidth):
         curve = position + ridge_height * relative_heights
         area = axis.fill_between(grid, position, curve, color="none")
         fill = axis.imshow(
-            gradient, aspect="auto", origin="lower", cmap=DHP_COLORMAP, vmin=0, vmax=1,
-            extent=(0, right, position, position + ridge_height), zorder=2 + 2 * index,
+            gradient, aspect="auto", origin="lower", cmap=DHP_COLORMAP, norm=color_scale,
+            extent=(-half_step, right + half_step, position, position + ridge_height),
+            zorder=2 + 2 * index,
         )
         fill.set_clip_path(area.get_paths()[0], axis.transData)
         outline = np.where(relative_heights > 0.0005, curve, np.nan)
-        axis.plot(grid, outline, color="#075B4F", linewidth=1, zorder=3 + 2 * index)
+        axis.plot(grid, outline, color="#212529", linewidth=1, zorder=3 + 2 * index)
 
     axis.set_yticks(positions, [label for label, _ in profiles])
     axis.tick_params(colors="#212529")
@@ -163,6 +165,12 @@ def draw_dhp(rows, date_capture, bandwidth):
     axis.grid(color="#CED4DA", linewidth=0.7)
     axis.spines[["top", "right", "left"]].set_visible(False)
     axis.spines["bottom"].set_color("#637381")
+    colorbar = figure.colorbar(
+        ScalarMappable(norm=color_scale, cmap=DHP_COLORMAP), ax=axis,
+        label="DHP (cm)", fraction=0.035, pad=0.025,
+        ticks=MaxNLocator(nbins=6, integer=True),
+    )
+    colorbar.ax.tick_params(labelsize=9, colors="#212529")
     footer = f"Densité estimée (% par cm), à échelle commune · Lissage de {bandwidth:g} cm"
     if max_dhp > DHP_DISPLAY_LIMIT:
         outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)

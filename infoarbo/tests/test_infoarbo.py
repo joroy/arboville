@@ -344,12 +344,13 @@ class TestInfoArbo:
                 {"DHP": 155},
                 {"DHP": 155},
                 {"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0},
+                {"ARROND": 9, "ARROND_NOM": "Autre arrondissement", "DHP": 60},
             ),
         )
         self.ingest()
         capture = read_latest_capture(self.database)
         assert capture["date_capture"] == "2024-01-31 à 21:00:00"
-        assert [row["nb_fiches"] for row in capture["arbres_recenses"]] == [5, 1]
+        assert [row["nb_fiches"] for row in capture["arbres_recenses"]] == [5, 1, 1]
         figure = draw_arbres_recenses(capture["arbres_recenses"], capture["date_capture"])
         request.addfinalizer(lambda: plt.close(figure))
         assert figure.axes[0].get_title(loc="left").startswith("Arbres recensés par arrondissement\n")
@@ -359,9 +360,14 @@ class TestInfoArbo:
         joyplot = draw_dhp(capture["distributions"], capture["date_capture"], 5)
         request.addfinalizer(lambda: plt.close(joyplot))
         axis = joyplot.axes[0]
-        palette = axis.images[0].get_cmap()
-        assert [to_hex(palette(value)) for value in (0.0, 1.0)] == ["#097d6c", "#d0f3ee"]
-        assert to_hex(axis.lines[0].get_color()) == "#075b4f"
+        assert len(axis.images) == 2
+        for image in axis.images:
+            assert to_hex(image.to_rgba(0)) == "#097d6c"
+            assert to_hex(image.to_rgba(150)) == "#763e91"
+        assert all(image.get_clim() == (0, 150) for image in axis.images)
+        assert to_hex(axis.lines[0].get_color()) == "#212529"
+        assert joyplot.axes[1].get_ylabel() == "DHP (cm)"
+        assert joyplot.axes[1].get_ylim() == axis.get_xlim()
         ticks = axis.get_xticks()
         np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 150)], np.arange(0, 151, 10))
 
