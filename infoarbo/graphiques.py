@@ -194,7 +194,10 @@ def draw_dhp(rows, date_capture, bandwidth):
         ticks=MaxNLocator(nbins=6, integer=True),
     )
     colorbar.ax.tick_params(labelsize=9, colors="#212529")
-    footer = f"Densité estimée (% par cm), à échelle commune · Lissage de {bandwidth:g} cm"
+    footer = (
+        "Répartition des diamètres · L’aire sous la courbe indique la proportion d’arbres"
+        f" · Lissage de {bandwidth:g} cm"
+    )
     if max_dhp > DHP_DISPLAY_LIMIT:
         outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
         footer += f"\n{format_count(outside)} mesures à partir de {DHP_DISPLAY_LIMIT} cm hors cadre, incluses dans les pourcentages"
