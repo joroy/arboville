@@ -32,7 +32,7 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 ## Utilisation
 ### Backend
-* `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv` et `canopee-2019.zip`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
+* `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv`, `canopee-2019.zip` et `liste-arrondissements.csv`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
 * `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une fiche et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
 * Pour rejouer une capture, utilise le même horodatage UTC à chaque tentative, par exemple `just snapshot 20261207T120000000000000Z` (date, heure et neuf chiffres de fraction de seconde). Si l’archive existe déjà, la recette vérifie son empreinte et son contenu puis renvoie son chemin. La recette utilise `flock` pour éviter les doublons quand deux tentatives se chevauchent. Sans horodatage explicite, chaque exécution crée une nouvelle observation.
 * `just ingest` vérifie le SHA-256 de chaque archive et importe les captures dans `data/infoarbo.duckdb`. Chaque capture et ses fiches sont enregistrées dans une même transaction. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
@@ -51,6 +51,25 @@ Le premier tableau classe les arrondissements par DHP moyen décroissant. Il ind
 Les DHP strictement supérieurs à 230 cm sont considérés comme aberrants pour le calcul des moyennes. Les fiches correspondantes sont conservées et contribuent aux autres indicateurs.
 
 Le deuxième tableau rapproche ces mesures des indices de canopée 2019 par arrondissement et indique la couverture du rapprochement. Il lit les 19 valeurs publiées au tableau 1 du rapport *Scénarisation de la plantation de 500 000 nouveaux arbres sur le territoire de la Ville de Montréal*, page imprimée 6, transcrites dans `references/canopee-2019.csv`. Le GeoJSON téléchargé par `just sync` fournit les géométries de la canopée pour les analyses spatiales. Les noms sont rapprochés après normalisation des accents, de la casse et de la ponctuation. L’indice couvre la canopée des arbres publics et privés, tandis que le DHP décrit les arbres publics recensés dans le CSV choisi. [Tableau 1 du rapport](https://aapq.org/wp-content/uploads/2023/05/Scenarisation-de-la-plantation-de-500-000-nouveaux-arbres-sur-le-territoire-de-la-Ville-de-Montreal.pdf#page=14) · [Données géoréférencées de la CMM](https://observatoire.cmm.qc.ca/produits/donnees-georeferencees/#indice-canopee-metropolitain)
+
+### Suivi mensuel et annuel
+
+Depuis `infoarbo/`, lance régulièrement `just snapshot`, puis `just ingest`. Une capture par mois suffit pour alimenter le suivi. Si plusieurs captures sont importées dans le même mois civil de Montréal, la série retient la dernière. La date de capture reste disponible en UTC dans les exports.
+
+```sh
+just sync data liste-arrondissements.csv  # Télécharge le référentiel municipal
+just suivi                               # Exporte les deux séries dans result/
+just suivi-graphique CDNNDG              # Trace le suivi mensuel de Côte-des-Neiges–Notre-Dame-de-Grâce
+just suivi-graphique CDNNDG annuel       # Trace son suivi annuel
+```
+
+`just suivi` exporte les vues `indicateurs_mensuels` et `indicateurs_annuels` dans `result/indicateurs-mensuels.csv` et `result/indicateurs-annuels.csv`. Elles contiennent, par arrondissement, le nombre de fiches d’arbres, le nombre de DHP retenus, la moyenne, la médiane et la part des DHP d’au moins 60 cm. Les règles de validation du DHP et le seuil de 230 cm pour la moyenne sont les mêmes que dans `basic_stat`. Les séries utilisent le code du relevé pour suivre un arrondissement même si son libellé change.
+
+La colonne `acronyme` des exports reprend le champ `Acronyme` de `data/liste-arrondissements.csv`. Le rapprochement se fait par nom après normalisation des accents, de la casse et de la ponctuation. L’acronyme reste vide si le nom ne correspond pas au référentiel. `just suivi-graphique` accepte les acronymes en majuscules ou en minuscules et utilise les majuscules dans les noms de fichiers, par exemple `result/suivi-mensuel-CDNNDG.png`. [Référentiel municipal des arrondissements](https://donnees.montreal.ca/dataset/arros-liste)
+
+Les mois sans capture et les arrondissements absents d’une capture ont des valeurs vides. Le graphique laisse une interruption à ces endroits. Le bilan annuel présente l’état à la dernière capture de l’année civile, avec son mois de référence et le nombre de mois où l’arrondissement figure dans le relevé (`mois_observes`). L’année en cours et les années peu couvertes restent visibles. Les variations du nombre de fiches peuvent aussi refléter des changements de couverture ou des corrections du relevé.
+
+La canopée de 2019 reste disponible comme référence dans `basic_stat` et le joyplot. Une série de canopée demande des mesures à plusieurs dates.
 
 ### Frontend
 * L’interface prévue pourra lire des exports CSV ou JSON issus des requêtes DuckDB pour tracer les graphiques.

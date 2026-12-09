@@ -41,6 +41,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   les mêmes échelles et le même lissage pour tous les arrondissements.
   Les mesures à partir de 150 cm contribuent à la densité. Indique leur
   nombre sous le graphique.
+- Pour le suivi, sélectionne la dernière capture selon le calendrier de
+  Montréal et conserve les lacunes. Au bilan annuel, rapporte la dernière
+  capture de l’année et le nombre de mois où l’arrondissement est présent.
 
 ## Commandes de travail
 
@@ -60,6 +63,11 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just pre-graphiques` installe Matplotlib dans `venv/`.
 - `just graphiques` génère les deux PNG de la dernière capture.
 - `just LISSAGE_DHP=8 graphiques` règle le lissage du joyplot à 8 cm.
+- `just sync data liste-arrondissements.csv` télécharge le référentiel
+  des acronymes pour les exports et graphiques de suivi.
+- `just suivi` exporte les indicateurs mensuels et annuels dans `result/`.
+- `just suivi-graphique CDNNDG` trace le suivi mensuel de Côte-des-Neiges–Notre-Dame-de-Grâce.
+  Ajoute `annuel` pour tracer le bilan annuel.
 
 ## Validation
 

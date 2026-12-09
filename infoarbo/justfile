@@ -29,6 +29,19 @@ pre-graphiques:
 graphiques database=(DATA_DIR / "infoarbo.duckdb") destination=RESULT_DIR:
     MPLBACKEND=Agg "{{PYTHON}}" graphiques.py "$1" "$2" --lissage "$LISSAGE_DHP"
 
+# Exporte les indicateurs mensuels et annuels en CSV.
+[positional-arguments]
+suivi database=(DATA_DIR / "infoarbo.duckdb") destination=RESULT_DIR:
+    test -s "{{DATA_DIR}}/liste-arrondissements.csv" || { printf '%s\n' 'Lance just sync data liste-arrondissements.csv pour récupérer les acronymes.' >&2; exit 1; }
+    mkdir -p -- "$2"
+    INFOARBO_SUIVI_DEST="$2" INFOARBO_SUIVI_ARROS="{{DATA_DIR}}/liste-arrondissements.csv" duckdb -readonly -batch -bail -f suivi.sql "$1"
+
+# Trace l’évolution d’un arrondissement identifié par son acronyme municipal.
+[positional-arguments]
+suivi-graphique acronyme periode="mensuel" database=(DATA_DIR / "infoarbo.duckdb") destination=RESULT_DIR:
+    just suivi "$3" "$4"
+    MPLBACKEND=Agg "{{PYTHON}}" suivi.py "$1" "$2" "$4"
+
 all: pre sync siglenom-cdn
 
 pre:

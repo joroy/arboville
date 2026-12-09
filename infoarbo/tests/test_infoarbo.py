@@ -318,6 +318,73 @@ class TestInfoArbo:
             ["2026", "2026-01-01", "4", "", "", ""],
         ]
 
+    def test_suivi_des_indicateurs_mensuels_et_annuels(self):
+        self.archive("20240101T120000000000000", inventory_csv({"DHP": 80}))
+        self.archive("20240201T020000000000000", inventory_csv(
+            {"DHP": 30}, {"DHP": 60}, {"DHP": 231}, {"DHP": 0},
+        ))
+        self.archive("20240301T120000000000000", inventory_csv(
+            {"ARROND_NOM": "Nom révisé", "DHP": 70},
+            {"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0},
+        ))
+        self.archive("20260101T120000000000000", inventory_csv(
+            {"ARROND_NOM": "Cote-des-Neiges - Notre-Dame-de-Grace", "DHP": 10},
+        ))
+        self.ingest()
+        shutil.copyfile(PROJECT / "suivi.sql", self.root / "suivi.sql")
+        result = self.command("just", "suivi", str(self.database), succeeds=False)
+        assert "just sync data liste-arrondissements.csv" in result.stderr
+        (self.root / "data" / "liste-arrondissements.csv").write_text(
+            '"Nom officiel","Acronyme","No-arro-élection"\n'
+            '"Côte-des-Neiges–Notre-Dame-de-Grâce","CDNNDG",3\n'
+            '"Montréal-Nord","MN",8\n',
+            encoding="utf-8",
+        )
+        self.command("just", "suivi", str(self.database))
+
+        output = self.root / "result"
+        exports = (output / "indicateurs-mensuels.csv", output / "indicateurs-annuels.csv")
+        original_exports = [file.read_bytes() for file in exports]
+        self.command("just", "suivi", str(self.database))
+        assert [file.read_bytes() for file in exports] == original_exports
+        with (output / "indicateurs-mensuels.csv").open(encoding="utf-8", newline="") as file:
+            monthly = {(row["mois"], row["ARROND"]): row for row in csv.DictReader(file)}
+        january = monthly["2024-01-01", "7"]
+        assert january["acronyme"] == "CDNNDG"
+        assert january["capture_utc"].startswith("2024-02-01 02:00")
+        assert january["nb_arbres"] == "4"
+        assert january["dhp_retenus"] == "3"
+        assert float(january["dhp_moyen"]) == 45
+        assert float(january["dhp_median"]) == 60
+        assert float(january["dhp_60_pct"]) == pytest.approx(200 / 3)
+        assert monthly["2024-02-01", "7"]["capture_utc"] == ""
+        assert monthly["2024-02-01", "7"]["nb_arbres"] == ""
+        assert monthly["2024-03-01", "7"]["nb_arbres"] == "1"
+        assert monthly["2024-03-01", "8"]["dhp_retenus"] == "0"
+        assert monthly["2024-03-01", "8"]["dhp_60_pct"] == ""
+        assert monthly["2024-03-01", "8"]["acronyme"] == ""
+
+        with (output / "indicateurs-annuels.csv").open(encoding="utf-8", newline="") as file:
+            yearly = {row["annee"]: row for row in csv.DictReader(file) if row["ARROND"] == "7"}
+        assert yearly["2024"]["mois_reference"] == "2024-03-01"
+        assert yearly["2024"]["acronyme"] == "CDNNDG"
+        assert yearly["2024"]["mois_observes"] == "2"
+        assert float(yearly["2024"]["dhp_moyen"]) == 70
+        assert yearly["2025"]["mois_reference"] == ""
+        assert yearly["2025"]["mois_observes"] == "0"
+        assert yearly["2025"]["dhp_moyen"] == ""
+        assert yearly["2026"]["mois_observes"] == "1"
+        assert float(yearly["2026"]["dhp_60_pct"]) == 0
+
+        for acronym, period in (("cdnndg", "mensuel"), ("CDNNDG", "annuel")):
+            self.command(sys.executable, str(PROJECT / "suivi.py"), acronym, period, str(output))
+            with (output / f"suivi-{period}-CDNNDG.png").open("rb") as image:
+                assert image.read(8) == b"\x89PNG\r\n\x1a\n"
+        result = self.command(
+            sys.executable, str(PROJECT / "suivi.py"), "7", "mensuel", str(output), succeeds=False,
+        )
+        assert "Aucun indicateur pour l’acronyme « 7 »" in result.stderr
+
     def test_distributions_dhp_bornes_et_valeurs_ecartees(self):
         rows = [{"DHP": dhp} for dhp in (4.99, 5, 9.99, 10, None, 0, -1, "NaN", "inf")]
         rows.append({"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0})
