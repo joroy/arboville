@@ -343,6 +343,8 @@ class TestInfoArbo:
                 {"DHP": 0},
                 {"DHP": 155},
                 {"DHP": 155},
+                {"DHP": 230},
+                {"DHP": 231},
                 {"ARROND": 8, "ARROND_NOM": "Autre", "DHP": 0},
                 {"ARROND": 9, "ARROND_NOM": "Autre arrondissement", "DHP": 60},
             ),
@@ -350,13 +352,16 @@ class TestInfoArbo:
         self.ingest()
         capture = read_latest_capture(self.database)
         assert capture["date_capture"] == "2024-01-31 à 21:00:00"
-        assert [row["nb_fiches"] for row in capture["arbres_recenses"]] == [5, 1, 1]
+        assert [row["nb_fiches"] for row in capture["arbres_recenses"]] == [7, 1, 1]
         figure = draw_arbres_recenses(capture["arbres_recenses"], capture["date_capture"])
         request.addfinalizer(lambda: plt.close(figure))
         assert figure.axes[0].get_title(loc="left").startswith("Arbres recensés par arrondissement\n")
         assert figure.axes[0].get_xlabel() == "Nombre de fiches d’arbres"
         borough_rows = [row for row in capture["distributions"] if row["arrond"] == 7]
-        assert [(row["debut"], row["nb_fiches"]) for row in borough_rows] == [(5, 1), (20, 1), (155, 2)]
+        assert [(row["debut"], row["nb_fiches"]) for row in borough_rows] == [
+            (5, 1), (20, 1), (155, 2), (230, 2),
+        ]
+        assert {row["dhp_moyen"] for row in borough_rows} == {113}
         joyplot = draw_dhp(capture["distributions"], capture["date_capture"], 5)
         request.addfinalizer(lambda: plt.close(joyplot))
         axis = joyplot.axes[0]
@@ -368,6 +373,8 @@ class TestInfoArbo:
         assert to_hex(axis.lines[0].get_color()) == "#212529"
         assert joyplot.axes[1].get_ylabel() == "DHP (cm)"
         assert joyplot.axes[1].get_ylim() == axis.get_xlim()
+        mean_markers = next(item for item in axis.collections if item.get_label() == "DHP moyen")
+        np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [60, 113])
         ticks = axis.get_xticks()
         np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 150)], np.arange(0, 151, 10))
 
@@ -441,7 +448,7 @@ class TestInfoArbo:
         source = self.root / "relevé d'essai.csv"
         source.write_bytes(inventory_csv(
             *({"ARROND_NOM": cdn, "DHP": dhp}
-              for dhp in (10, 20, 60, 0, -1, None, "NaN", "inf", "-inf")),
+              for dhp in (10, 20, 60, 230, 231, 0, -1, None, "NaN", "inf", "-inf")),
             {"ARROND_NOM": "Lachine", "DHP": 24},
             {"ARROND_NOM": "Autre", "DHP": 70},
             {"ARROND_NOM": "Verdun", "DHP": 0},
@@ -450,11 +457,10 @@ class TestInfoArbo:
 
         report = self.command("just", "basic_stat", str(source)).stdout
         stats, comparison = report.split("Comparaison avec la canopée de 2019")
-        assert re.search(rf"{cdn}\s*│\s*3\s*│\s*30\.0\s*│\s*20\.0\s*│\s*33\.3", stats)
-        assert re.search(rf"{cdn}\s*│\s*26\.1\s*│\s*30\.0\s*│\s*33\.3", comparison)
+        assert re.search(rf"{cdn}\s*│\s*5\s*│\s*80\.0\s*│\s*60\.0\s*│\s*60\.0", stats)
+        assert re.search(rf"{cdn}\s*│\s*26\.1\s*│\s*80\.0\s*│\s*60\.0", comparison)
         assert re.search(r"Lachine\s*│\s*13\.1\s*│\s*24\.0\s*│\s*0\.0", comparison)
-        assert stats.index("Autre") < stats.index(cdn)
-        assert stats.index(cdn) < stats.index("Lachine")
+        assert stats.index(cdn) < stats.index("Autre") < stats.index("Lachine")
         assert "Verdun" not in report
         assert "Autre" not in comparison
         assert "2 / 19" in comparison

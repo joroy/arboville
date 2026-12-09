@@ -48,6 +48,8 @@ Depuis `infoarbo/`, lance `just basic_stat` pour analyser `data/arbres-publics.c
 
 Le premier tableau classe les arrondissements par DHP moyen décroissant. Il indique le nombre de fiches avec une mesure valide, la moyenne, la médiane et la proportion de mesures d’au moins 60 cm. Le calcul retient les DHP positifs et finis associés à un nom d’arrondissement renseigné. Chaque ligne admissible compte pour une fiche.
 
+Les DHP strictement supérieurs à 230 cm sont considérés comme aberrants pour le calcul des moyennes. Les fiches correspondantes sont conservées et contribuent aux autres indicateurs.
+
 Le deuxième tableau rapproche ces mesures des indices de canopée 2019 par arrondissement et indique la couverture du rapprochement. Il lit les 19 valeurs publiées au tableau 1 du rapport *Scénarisation de la plantation de 500 000 nouveaux arbres sur le territoire de la Ville de Montréal*, page imprimée 6, transcrites dans `references/canopee-2019.csv`. Le GeoJSON téléchargé par `just sync` fournit les géométries de la canopée pour les analyses spatiales. Les noms sont rapprochés après normalisation des accents, de la casse et de la ponctuation. L’indice couvre la canopée des arbres publics et privés, tandis que le DHP décrit les arbres publics recensés dans le CSV choisi. [Tableau 1 du rapport](https://aapq.org/wp-content/uploads/2023/05/Scenarisation-de-la-plantation-de-500-000-nouveaux-arbres-sur-le-territoire-de-la-Ville-de-Montreal.pdf#page=14) · [Données géoréférencées de la CMM](https://observatoire.cmm.qc.ca/produits/donnees-georeferencees/#indice-canopee-metropolitain)
 
 ### Frontend
@@ -60,7 +62,7 @@ Depuis `infoarbo/`, lance `just pre-graphiques` une première fois pour installe
 La recette produit deux PNG pour la dernière capture du relevé arboricole. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
 
 * **Arbres recensés par arrondissement** — `result/arbres-recenses-par-arrondissement.png` affiche le « Nombre de fiches d’arbres ». Chaque ligne du CSV compte pour une fiche, même si son identifiant apparaît plusieurs fois.
-* **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB. Le dégradé représente le diamètre en centimètres, du vert pour les petits DHP au mauve pour les grands, selon la barre de couleur commune à tous les arrondissements. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique.
+* **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB. Le dégradé représente le diamètre en centimètres, du vert pour les petits DHP au mauve pour les grands, selon la barre de couleur commune à tous les arrondissements. Un losange blanc situe le DHP moyen calculé sur les mesures positives et finies jusqu’à 230 cm inclus. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique.
 
 Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LISSAGE_DHP=8 graphiques` pour adoucir les pics ou `just LISSAGE_DHP=3 graphiques` pour mieux les distinguer.
 

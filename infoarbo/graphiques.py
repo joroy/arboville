@@ -21,10 +21,16 @@ DHP_COLORMAP = LinearSegmentedColormap.from_list(
 
 LATEST_CAPTURE_SQL = """
 WITH derniere_capture AS (
-    SELECT chemin, capture_utc
+    SELECT chemin, capture_utc, sha256
     FROM captures
     ORDER BY capture_utc DESC, chemin DESC
     LIMIT 1
+), dhp_moyens AS (
+    SELECT ARROND AS code, ARROND_NOM AS nom, avg(DHP) AS dhp_moyen
+    FROM inventaire
+    JOIN derniere_capture USING (sha256)
+    WHERE isfinite(DHP) AND DHP > 0 AND DHP <= 230
+    GROUP BY ARROND, ARROND_NOM
 )
 SELECT
     strftime(timezone('America/Toronto', capture_utc), '%Y-%m-%d à %H:%M:%S') AS date_capture,
@@ -40,10 +46,12 @@ SELECT
         SELECT list(
             {'arrond': ARROND, 'nom': ARROND_NOM, 'debut': dhp_min, 'fin': dhp_max,
              'nb_fiches': nb_arbres, 'retenus': dhp_retenus::BIGINT,
-             'ecartes': dhp_ecartes::BIGINT}
+             'ecartes': dhp_ecartes::BIGINT, 'dhp_moyen': dhp_moyen}
             ORDER BY ARROND_NOM, ARROND, dhp_min
         )
         FROM distributions_dhp
+        LEFT JOIN dhp_moyens ON code IS NOT DISTINCT FROM ARROND
+            AND dhp_moyens.nom IS NOT DISTINCT FROM ARROND_NOM
         WHERE chemin = derniere_capture.chemin
     ) AS distributions
 FROM derniere_capture;
@@ -123,18 +131,22 @@ def draw_dhp(rows, date_capture, bandwidth):
             f"{borough_label(arrond, nom)}\n"
             f"Retenues {format_count(counts['retenus'])} · écartées {format_count(counts['ecartes'])}"
         )
-        profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth)))
+        mean = counts["dhp_moyen"]
+        if mean is not None and mean > right:
+            label += f"\nMoyenne {mean:.1f} cm hors cadre".replace(".", ",")
+        profiles.append((label, smooth_dhp(borough_rows, grid, bandwidth), mean))
 
-    figure, axis = plt.subplots(figsize=(12, max(4, 0.53 * len(profiles) + 2)), layout="constrained")
+    figure, axis = plt.subplots(figsize=(12, max(4, 0.47 * len(profiles) + 2)), layout="constrained")
     figure.set_facecolor("#FFFFFF")
     axis.set_facecolor("#F8F9FA")
-    peak = max((density.max() for _, density in profiles), default=0) or 1
+    peak = max((density.max() for _, density, _ in profiles), default=0) or 1
     ridge_height = 1.7
     positions = range(len(profiles) - 1, -1, -1)
     color_scale = Normalize(vmin=0, vmax=right)
     gradient = grid[None, :]
     half_step = (grid[1] - grid[0]) / 2
-    for index, (position, (_, density)) in enumerate(zip(positions, profiles)):
+    mean_points = []
+    for index, (position, (_, density, mean)) in enumerate(zip(positions, profiles)):
         relative_heights = density / peak
         if not density.any():
             continue
@@ -148,8 +160,19 @@ def draw_dhp(rows, date_capture, bandwidth):
         fill.set_clip_path(area.get_paths()[0], axis.transData)
         outline = np.where(relative_heights > 0.0005, curve, np.nan)
         axis.plot(grid, outline, color="#212529", linewidth=1, zorder=3 + 2 * index)
+        if mean is not None and mean <= right:
+            mean_points.append((mean, np.interp(mean, grid, curve)))
 
-    axis.set_yticks(positions, [label for label, _ in profiles])
+    if mean_points:
+        means_x, means_y = zip(*mean_points)
+        axis.scatter(
+            means_x, means_y, marker="D", s=36, facecolors="#FFFFFF",
+            edgecolors="#212529", linewidths=1.2, zorder=2 * len(profiles) + 3,
+            label="DHP moyen",
+        )
+        axis.legend(loc="upper right")
+
+    axis.set_yticks(positions, [label for label, _, _ in profiles])
     axis.tick_params(colors="#212529")
     axis.tick_params(axis="x", labelsize=9)
     axis.tick_params(axis="y", length=0, labelsize=9, pad=7)

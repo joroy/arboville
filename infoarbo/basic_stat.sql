@@ -5,7 +5,7 @@ CREATE TEMP TABLE stats_dhp AS
 SELECT cle_arrondissement(ARROND_NOM) AS cle,
        min(trim(ARROND_NOM)) AS arrondissement,
        count(*) AS nb_fiches,
-       avg(DHP) AS dhp_moyen,
+       avg(DHP) FILTER (WHERE DHP <= 230) AS dhp_moyen,
        median(DHP) AS dhp_median,
        100.0 * count(*) FILTER (WHERE DHP >= 60) / count(*) AS dhp_60_pct
 FROM read_csv(getenv('INFOARBO_STAT_CSV'), header = true, delim = ',',
