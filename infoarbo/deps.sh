@@ -38,10 +38,10 @@ installer_python() {
 
 case "$1" in
     graphiques) installer_python ;;
-    tests) installer_python pytest ;;
+    tests) installer_python openpyxl pytest ;;
     complet)
         installer_systeme
-        installer_python pytest
+        installer_python openpyxl pytest
         if ! command -v duckdb >/dev/null; then
             venv/bin/python3 -m pip install duckdb-cli
         fi

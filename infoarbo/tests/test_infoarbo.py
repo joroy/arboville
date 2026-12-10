@@ -5,6 +5,7 @@ import io
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -12,9 +13,11 @@ import sys
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
 import numpy as np
+from openpyxl import load_workbook
 import pytest
 
 from graphiques import draw_arbres_recenses, draw_dhp, read_latest_capture, smooth_dhp
+import siglenom
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -145,9 +148,9 @@ class TestInfoArbo:
         assert update == "update"
         assert install.split()[:4] == ["install", "-y", "csvkit", "python3-venv"]
         assert (self.root / "pip.log").read_text().splitlines() == [
-            "-m pip install matplotlib numpy pytest",
+            "-m pip install matplotlib numpy openpyxl pytest",
             "-m pip install duckdb-cli",
-            "-m pip install matplotlib numpy pytest",
+            "-m pip install matplotlib numpy openpyxl pytest",
         ]
 
     def test_synchronise_les_deux_sources(self):
@@ -575,13 +578,25 @@ class TestInfoArbo:
         assert "Autre" not in comparison
         assert "2 / 19" in comparison
 
-    def test_export_siglenom_produit_les_deux_csv(self):
+    def test_export_siglenom_produit_les_csv_et_le_classeur(self):
+        essences = [
+            ("ZE", "Zelkova", "Zelkova du Japon"),
+            ("AB", "Abies", "Sapin"),
+            ("TI", "Tilia", "Tilleul"),
+            ("AC", "Acer", "Érable"),
+            ("UL", "Ulmus", "Orme"),
+            ("PI", "Picea", "Épicéa"),
+            ("QU", "Quercus", "Chêne, rouge"),
+        ]
         (self.root / "data" / "arbres-publics.csv").write_bytes(inventory_csv(
-            {"Sigle": "QU", "Essence_latin": "Quercus", "Essence_fr": "Chêne, rouge"},
-            {"Sigle": "AC", "ARROND": 8},
+            *({"Sigle": sigle, "Essence_latin": latin, "Essence_fr": francais}
+              for index, (sigle, latin, francais) in enumerate(essences)
+              for _ in range(len(essences) - index)),
+            {"Sigle": "EX", "ARROND": 8},
         ))
         result_dir = self.root / "result"
-        result_dir.mkdir()
+        shutil.copyfile(PROJECT / "siglenom.py", self.root / "siglenom.py")
+        self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
         self.executable(
             "csvcut",
             "#!/usr/bin/env python3\n"
@@ -590,13 +605,72 @@ class TestInfoArbo:
             "with open(sys.argv[3], newline='', encoding='utf-8') as source:\n"
             "    csv.writer(sys.stdout).writerows(row[:3] for row in csv.reader(source))\n",
         )
-        self.command("just", "siglenom-cdn")
-        for filename, expected in (
-            ("siglenom_with_count.csv",
-             [["Sigle", "Essence_latin", "Essence_fr", "count_star()"],
-              ["QU", "Quercus", "Chêne, rouge", "1"]]),
-            ("siglenom.csv",
-             [["Sigle", "Essence_latin", "Essence_fr"], ["QU", "Quercus", "Chêne, rouge"]]),
-        ):
-            with (result_dir / filename).open(newline="", encoding="utf-8") as output:
-                assert list(csv.reader(output)) == expected
+        self.command("just", "siglenom-cdn", "2")
+        with (result_dir / "siglenom_with_count.csv").open(newline="", encoding="utf-8") as output:
+            titres, *lignes = list(csv.reader(output))
+        assert titres == ["Sigle", "Essence_latin", "Essence_fr", "count_star()"]
+        assert [tuple(ligne[:3]) for ligne in lignes] == essences
+        assert [int(ligne[3]) for ligne in lignes] == list(range(7, 0, -1))
+        with (result_dir / "siglenom.csv").open(newline="", encoding="utf-8") as output:
+            assert list(csv.reader(output)) == [titres[:3], *(list(essence) for essence in essences)]
+
+        workbook = load_workbook(result_dir / "SigleNom.xlsx")
+        assert workbook.sheetnames == ["siglenom", "siglenomprint"]
+        assert list(workbook["siglenom"].values)[1:] == sorted(essences, key=lambda essence: essence[1])
+        printable = workbook["siglenomprint"]
+        assert printable.page_setup.orientation == "landscape"
+        for col, expected in ((1, ["AB", "ZE"]), (5, ["AC", "TI"]), (9, ["PI", "UL"])):
+            assert [printable.cell(row, col).value for row in (2, 3)] == expected
+        workbook.close()
+
+        fichiers = {path.name: path.read_bytes() for path in result_dir.iterdir()}
+        self.command("just", "siglenom-cdn", "0", succeeds=False)
+        assert {path.name: path.read_bytes() for path in result_dir.iterdir()} == fichiers
+
+
+@pytest.mark.parametrize("port", [587, 465])
+def test_envoi_siglenom_joint_le_classeur_apres_tls(tmp_path, monkeypatch, port):
+    chemin = tmp_path / "SigleNom.xlsx"
+    chemin.write_bytes(b"classeur de test")
+    appels = []
+
+    class SMTP:
+        def __init__(self, hote, port, *, timeout, **options):
+            appels.append((hote, port, timeout, "context" in options))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exception):
+            pass
+
+        def starttls(self, *, context):
+            appels.append("STARTTLS")
+
+        def login(self, utilisateur, mot_de_passe):
+            appels.append((utilisateur, mot_de_passe))
+
+        def send_message(self, message):
+            appels.append(message)
+
+    monkeypatch.setattr(siglenom.smtplib, "SMTP", SMTP)
+    monkeypatch.setattr(siglenom.smtplib, "SMTP_SSL", SMTP)
+    siglenom.envoyer_classeur(chemin, "lecteur@example.net", {
+        "INFOARBO_SMTP_HOST": "smtp.example.net",
+        "INFOARBO_SMTP_PORT": str(port),
+        "INFOARBO_SMTP_FROM": "infoarbo@example.net",
+        "INFOARBO_SMTP_USER": "utilisateur",
+        "INFOARBO_SMTP_PASSWORD": "secret de test",
+    })
+    assert appels[:-1] == [
+        ("smtp.example.net", port, 30, port == 465),
+        *(["STARTTLS"] if port == 587 else []),
+        ("utilisateur", "secret de test"),
+    ]
+    message = appels[-1]
+    assert message["To"] == "lecteur@example.net"
+    assert message["From"] == "infoarbo@example.net"
+    piece_jointe, = message.iter_attachments()
+    assert piece_jointe.get_filename() == "SigleNom.xlsx"
+    assert piece_jointe.get_content_type() == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert piece_jointe.get_payload(decode=True) == chemin.read_bytes()

@@ -40,7 +40,7 @@ Sur Ubuntu, avec `just` installé, lance cette commande depuis `infoarbo/`.
 just deps
 ```
 
-La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv` et `csvkit`, qui fournit `csvcut`. Il installe Matplotlib, NumPy et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
+La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv` et `csvkit`, qui fournit `csvcut`. Il installe Matplotlib, NumPy, openpyxl et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
 
 Les recettes trouvent automatiquement les exécutables de `venv/bin/`. APT demande des droits administrateur si des paquets système manquent. `just deps` peut être relancée. `just all` l’exécute avant la synchronisation et l’export des essences.
 
@@ -64,6 +64,22 @@ Le premier tableau classe les arrondissements par DHP moyen décroissant. Il ind
 Les DHP strictement supérieurs à 230 cm sont considérés comme aberrants pour le calcul des moyennes. Les fiches correspondantes sont conservées et contribuent aux autres indicateurs.
 
 Le deuxième tableau rapproche ces mesures des indices de canopée 2019 par arrondissement et indique la couverture du rapprochement. Il lit les 19 valeurs publiées au tableau 1 du rapport *Scénarisation de la plantation de 500 000 nouveaux arbres sur le territoire de la Ville de Montréal*, page imprimée 6, transcrites dans `references/canopee-2019.csv`. Le GeoJSON téléchargé par `just sync` fournit les géométries de la canopée pour les analyses spatiales. Les noms sont rapprochés après normalisation des accents, de la casse et de la ponctuation. L’indice couvre la canopée des arbres publics et privés, tandis que le DHP décrit les arbres publics recensés dans le CSV choisi. [Tableau 1 du rapport](https://aapq.org/wp-content/uploads/2023/05/Scenarisation-de-la-plantation-de-500-000-nouveaux-arbres-sur-le-territoire-de-la-Ville-de-Montreal.pdf#page=14) · [Données géoréférencées de la CMM](https://observatoire.cmm.qc.ca/produits/donnees-georeferencees/#indice-canopee-metropolitain)
+
+### Répertoire des essences de Côte-des-Neiges–Notre-Dame-de-Grâce
+
+Depuis `infoarbo/`, lance `just sync`, puis `just siglenom-cdn`. La recette lit `data/arbres-publics.csv` et produit trois fichiers dans `result/`.
+
+- `siglenom.csv` contient le sigle, le nom latin et le nom français de chaque entrée.
+- `siglenom_with_count.csv` ajoute le nombre de fiches d’arbres par entrée et les classe du plus fréquent au moins fréquent.
+- `SigleNom.xlsx` regroupe la liste complète dans l’onglet `siglenom` et la version imprimable dans `siglenomprint`. Comme dans le modèle, la version imprimable retient jusqu’à 174 entrées parmi les plus fréquentes, réparties dans trois blocs de 58 au maximum, du plus fréquent à gauche au moins fréquent à droite. Chaque bloc est ensuite trié par nom latin. `just siglenom-cdn 70` augmente la limite à 70 entrées par bloc.
+
+Pour joindre le classeur déjà généré à un courriel, configure `INFOARBO_SMTP_HOST` et `INFOARBO_SMTP_FROM` dans l’environnement. Si le serveur demande une connexion authentifiée, renseigne aussi `INFOARBO_SMTP_USER` et `INFOARBO_SMTP_PASSWORD`. Le port par défaut est 587 avec STARTTLS. `INFOARBO_SMTP_PORT=465` sélectionne TLS dès l’ouverture de la connexion.
+
+```sh
+just send-siglenom destinataire@example.net
+```
+
+Chaque exécution de `just send-siglenom` soumet un courriel au serveur SMTP.
 
 ### Suivi mensuel et annuel
 

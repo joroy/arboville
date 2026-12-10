@@ -14,6 +14,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
   les vues.
 - `graphiques.py` trace les graphiques de la dernière capture avec Matplotlib.
+- `siglenom.py` génère le classeur Excel des essences à partir des deux CSV
+  et joint le classeur à un courriel via SMTP sur demande.
 
 ## Conventions de modification
 
@@ -59,6 +61,11 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just list-champs` vérifie le schéma du CSV local.
 - `just basic_stat` calcule les statistiques de DHP et les rapproche de
   la canopée 2019. Passe le chemin d’un CSV pour analyser une autre capture.
+- `just siglenom-cdn` produit les deux CSV des essences et `SigleNom.xlsx`
+  depuis le relevé local. Vérifie la liste complète et le tri des blocs
+  dans `siglenomprint` après une modification de l’export.
+- `just send-siglenom adresse` joint le classeur existant à un courriel.
+  Vérifie le comportement avec un serveur SMTP simulé pour les tests.
 - `just snapshot` crée une observation. Pour pouvoir la rejouer, fournis
   un horodatage UTC stable comme `just snapshot 20261207T120000000000000Z`.
 - `just ingest` importe les captures dans `data/infoarbo.duckdb`.
