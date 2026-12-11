@@ -617,9 +617,15 @@ class TestInfoArbo:
         workbook = load_workbook(result_dir / "SigleNom.xlsx")
         assert workbook.sheetnames == ["siglenom", "siglenomprint"]
         assert list(workbook["siglenom"].values)[1:] == sorted(essences, key=lambda essence: essence[1])
+        assert all(cell.font.color.rgb == "FFFFFFFF" for cell in workbook["siglenom"][1])
         printable = workbook["siglenomprint"]
         assert printable.page_setup.orientation == "landscape"
+        assert printable.sheet_properties.pageSetUpPr.fitToPage is True
+        assert (printable.page_setup.fitToWidth, printable.page_setup.fitToHeight) == (1, 1)
+        marges = printable.page_margins
+        assert (marges.left, marges.right, marges.top, marges.bottom) == (0.25, 0.25, 0.25, 0.25)
         for col, expected in ((1, ["AB", "ZE"]), (5, ["AC", "TI"]), (9, ["PI", "UL"])):
+            assert all(printable.cell(1, c).font.color.rgb == "FFFFFFFF" for c in range(col, col + 3))
             assert [printable.cell(row, col).value for row in (2, 3)] == expected
         workbook.close()
 

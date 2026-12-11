@@ -14,6 +14,7 @@ import unicodedata
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.page import PageMargins
 
 
 CHAMPS_CSV = ("Sigle", "Essence_latin", "Essence_fr")
@@ -45,7 +46,7 @@ def ecrire_bloc(feuille, premiere_colonne, essences):
         feuille.column_dimensions[get_column_letter(colonne)].width = largeur
     entete = PatternFill("solid", fgColor="25635E")
     fond_alterne = PatternFill("solid", fgColor="EFF5F4")
-    police_entete = Font(bold=True, color="FFFFFF")
+    police_entete = Font(bold=True, color="FFFFFFFF")
     police_sigle = Font(bold=True, size=10)
     police_nom = Font(size=10)
     alignement = Alignment(vertical="top", wrap_text=True)
@@ -94,8 +95,9 @@ def generer_classeur(dossier, lignes_par_bloc):
     impression.print_title_rows = "1:1"
     impression.page_setup.orientation = "landscape"
     impression.page_setup.paperSize = impression.PAPERSIZE_A4
+    impression.page_margins = PageMargins(left=0.25, right=0.25, top=0.25, bottom=0.25, header=0, footer=0)
     impression.page_setup.fitToWidth = 1
-    impression.page_setup.fitToHeight = 0
+    impression.page_setup.fitToHeight = 1
     impression.sheet_properties.pageSetUpPr.fitToPage = True
     impression.print_options.horizontalCentered = True
     for feuille in classeur:
