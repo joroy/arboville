@@ -37,12 +37,13 @@ installer_python() {
     venv/bin/python3 -m pip install matplotlib numpy "$@"
 }
 
+geographie=('shapely>=2.1,<3' 'pyproj>=3,<4' 'ijson>=3,<4')
 case "$1" in
     graphiques) installer_python ;;
-    tests) installer_python openpyxl 'Flask>=2.2,<4' pytest ;;
+    tests) installer_python openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}" ;;
     complet)
         installer_systeme
-        installer_python openpyxl 'Flask>=2.2,<4' pytest -e .
+        installer_python openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}" -e .
         if ! command -v duckdb >/dev/null; then
             venv/bin/python3 -m pip install duckdb-cli
         fi

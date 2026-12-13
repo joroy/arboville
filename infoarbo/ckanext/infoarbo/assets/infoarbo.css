@@ -446,6 +446,239 @@
     margin-top: 0.6rem;
 }
 
+.ia-carte-section {
+    margin-block: 2rem;
+}
+
+.ia-carte-zoom,
+.ia-carte-legende {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem 1rem;
+}
+
+.ia-carte-controles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0.7rem 1rem;
+    padding: 0.8rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.4rem;
+    background: var(--ia-fond);
+    margin-bottom: 0.8rem;
+}
+
+.ia-carte-controles label {
+    display: grid;
+    min-width: 0;
+    gap: 0.3rem;
+    font-weight: 650;
+}
+
+.ia-carte-controles :is(input, select),
+.ia-carte-zoom button {
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+    padding: 0.35rem 0.5rem;
+    background: #fff;
+    color: var(--ia-encre);
+    font: inherit;
+}
+
+.ia-carte-controles input[type="number"] {
+    width: 7rem;
+}
+
+.ia-carte-plage {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 0.6rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0.3rem 0.5rem 0.55rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+}
+
+.ia-carte-plage legend {
+    font-weight: 650;
+}
+
+.ia-carte-plage input[type="number"] {
+    width: 100%;
+}
+
+.ia-carte-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    align-content: center;
+    gap: 0.5rem 0.8rem;
+}
+
+.ia-carte-actions label {
+    display: flex;
+    align-items: center;
+}
+
+.ia-carte-actions button,
+.ia-carte-recentrer {
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+    background: #fff;
+    color: var(--ia-encre);
+    font: inherit;
+    cursor: pointer;
+}
+
+.ia-carte-controles :is(select, input[type="search"]) {
+    width: 100%;
+}
+
+.ia-carte-panneau {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+    gap: 1rem;
+}
+
+.ia-carte-vue {
+    position: relative;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.4rem;
+    overflow: hidden;
+}
+
+.ia-carte-vue > canvas,
+.ia-carte-osm {
+    display: block;
+    width: 100%;
+    height: clamp(21rem, 43vw, 34rem);
+}
+
+.ia-carte-vue > canvas {
+    cursor: grab;
+    touch-action: pan-y;
+}
+
+.ia-carte-vue > canvas:active {
+    cursor: grabbing;
+}
+
+.ia-carte-vue > canvas:focus-visible,
+.ia-carte-osm:focus-visible {
+    outline: 2px solid var(--ia-rouge);
+    outline-offset: -3px;
+}
+
+.ia-carte-osm {
+    background: #edf4f5;
+    isolation: isolate;
+}
+
+.ia-osm-points {
+    position: absolute;
+    pointer-events: none;
+}
+
+.ia-carte-recentrer {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    z-index: 1;
+}
+
+.ia-carte-recentrer:disabled {
+    cursor: default;
+    opacity: 0.65;
+}
+
+.ia-carte-tuiles {
+    position: absolute;
+    top: 3.5rem;
+    right: 0.65rem;
+    z-index: 1;
+    margin: 0;
+    padding: 0.4rem 0.6rem;
+    border-radius: 0.25rem;
+    background: #fff;
+    color: var(--ia-neutre);
+    font-size: 0.9rem;
+}
+
+.ia-detail-arbre {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.3rem 0.6rem;
+    margin: 0.55rem 0 0;
+}
+
+.ia-detail-arbre dt {
+    font-weight: 650;
+}
+
+.ia-detail-arbre dd {
+    margin: 0;
+}
+
+.ia-carte-zoom {
+    position: absolute;
+    top: 0.65rem;
+    left: 0.65rem;
+    z-index: 1;
+    gap: 0.25rem;
+}
+
+.ia-carte-tableau .ia-table {
+    max-height: 27rem;
+    overflow: auto;
+}
+
+.ia-carte-tableau button {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ia-rouge);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.ia-carte-tableau th small {
+    display: block;
+    margin-top: 0.15rem;
+    color: var(--ia-neutre);
+    font-weight: 400;
+}
+
+.ia-carte-statut,
+.ia-carte-legende {
+    color: var(--ia-neutre);
+}
+
+.ia-carte-legende {
+    margin-top: 0.7rem;
+    font-size: 0.9rem;
+}
+
+.ia-carte-legende i {
+    display: inline-block;
+    width: 0.75em;
+    height: 0.75em;
+    background: var(--ia-teinte);
+}
+
+.ia-point {
+    border-radius: 50%;
+}
+
+@media (max-width: 780px) {
+    .ia-carte-panneau {
+        grid-template-columns: 1fr;
+    }
+}
+
 @media (max-width: 540px) {
     .ia-largeur {
         width: calc(100% - 1.5rem);

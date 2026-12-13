@@ -18,6 +18,7 @@
         <h1>Les arbres publics de Montréal</h1>
         <p class="ia-chapeau">Consultez le relevé arboricole, comparez les diamètres par arrondissement et suivez leur évolution dans le temps.</p>
         <nav class="ia-raccourcis" aria-label="Rubriques du catalogue">
+            {% if cartes_disponibles %}<a href="{{ lien('infoarbo.cartes') }}">Cartes des arbres publics</a>{% endif %}
             {% for slug, rubrique, fichiers in sections %}
             <a href="#{{ slug }}">{{ rubrique }}</a>
             {% endfor %}

@@ -22,6 +22,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `ckanext/infoarbo/` contient le plugin CKAN, ses routes Flask, ses
   gabarits et l’aperçu local. `statistiques.sql` définit les indicateurs
   communs à `basic_stat` et aux exports du catalogue.
+- `analyses.sql` exporte la diversité, les cohortes, les comptes par rue
+  et les variations mensuelles. `cartographie.py` prépare les données des
+  cartes et calcule le recouvrement des quartiers par la canopée. La carte
+  des arbres utilise Leaflet 1.9.4 et affiche l’attribution OpenStreetMap.
 
 ## Conventions de modification
 
@@ -57,6 +61,15 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Pour le suivi, sélectionne la dernière capture selon le calendrier de
   Montréal et conserve les lacunes. Au bilan annuel, rapporte la dernière
   capture de l’année et le nombre de mois où l’arrondissement est présent.
+- Pour la diversité, utilise les deux premières lettres normalisées de
+  `Sigle` pour le genre et les quatre premières pour l’essence. Publie
+  les dénominateurs par niveau et la diversité effective de Shannon.
+- Pour le journal, compare uniquement des mois consécutifs et des
+  secteurs observés aux deux dates. Pour la canopée, calcule les aires
+  en EPSG:2950 et conserve la distinction entre l’année de la canopée et
+  la date du relevé.
+- Dans les aperçus CSV, applique la recherche et le tri à tout le fichier
+  avant la pagination. Place les valeurs vides à la fin dans les deux sens.
 
 ## Commandes de travail
 
@@ -94,6 +107,8 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just suivi-graphique CDNNDG` trace le suivi mensuel de Côte-des-Neiges–Notre-Dame-de-Grâce.
   Ajoute `annuel` pour tracer le bilan annuel.
 - `just publier` prépare les résultats du catalogue dans `result/publication/`.
+- `just sync data quartierreferencehabitation.geojson` télécharge les limites
+  des quartiers pour le rapprochement avec la canopée de 2019.
 - `just site` lance l’aperçu Flask à `/infoarbo/`.
 - `just test-ckan URL` vérifie les routes d’une instance CKAN configurée.
 

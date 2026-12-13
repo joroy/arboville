@@ -1,0 +1,150 @@
+const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD").replace(/\p{M}/gu, "");
+const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
+
+function dansIntervalle(valeur, minimum, maximum) {
+    return (minimum === null || (valeur != null && valeur >= minimum)) &&
+        (maximum === null || (valeur != null && valeur <= maximum));
+}
+
+export function preparerFiltreArbres({ points, rues, parcs = [] }) {
+    const nomsRues = rues.map(normaliser);
+    const nomsParcs = parcs.map(normaliser);
+    return ({ arrondissement, essence, lieu, dhpMin, dhpMax, anneeMin, anneeMax, remarquable }) => {
+        const recherche = normaliser(lieu.trim());
+        return points.filter(([, , a, r, e, dhp, annee, statut, , parc]) =>
+            (arrondissement === null || arrondissement === a) &&
+            (essence === null || essence === e) &&
+            (!recherche || nomsRues[r]?.includes(recherche) || nomsParcs[parc]?.includes(recherche)) &&
+            dansIntervalle(dhp, dhpMin, dhpMax) && dansIntervalle(annee, anneeMin, anneeMax) &&
+            (remarquable === "" || (remarquable === "inconnu" ? statut == null : statut === Number(remarquable))));
+    };
+}
+
+function couleurDhp(dhp) {
+    if (dhp == null) return "#59656a";
+    if (dhp >= 120) return "#512773";
+    if (dhp >= 90) return "#775199";
+    return dhp >= 60 ? "#146051" : "#288270";
+}
+
+function detailsArbre(point, donnees) {
+    const [, , a, r, , dhp, annee, remarquable, taxon, parc, numero] = point;
+    const [sigle, latin, francais] = donnees.taxons?.[taxon] || [];
+    const contenu = document.createElement("div");
+    const titre = document.createElement("strong");
+    titre.textContent = francais || latin || "Arbre recensé";
+    contenu.append(titre);
+    const liste = document.createElement("dl");
+    liste.className = "ia-detail-arbre";
+    const position = [numero, donnees.rues[r]].filter(Boolean).join(" ");
+    const nombres = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 2 });
+    for (const [nom, valeur] of [
+        ["Nom latin", latin], ["Sigle", sigle], ["Arrondissement", donnees.arrondissements[a]],
+        ["Rue", position], ["Parc", donnees.parcs?.[parc]],
+        ["DHP", dhp == null ? "Indisponible" : `${nombres.format(dhp)} cm`],
+        ["Année de plantation", annee ?? "Non renseignée"],
+        ["Arbre remarquable", remarquable == null ? "Non renseigné" : remarquable === 1 ? "Oui" : "Non"],
+    ]) {
+        if (valeur == null || valeur === "") continue;
+        const terme = document.createElement("dt");
+        const definition = document.createElement("dd");
+        terme.textContent = nom;
+        definition.textContent = valeur;
+        liste.append(terme, definition);
+    }
+    contenu.append(liste);
+    return contenu;
+}
+
+export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
+    const L = window.L;
+    const conteneur = section.querySelector("[data-carte-osm]");
+    const indicationTuiles = section.querySelector("[data-statut-tuiles]");
+    const carte = L.map(conteneur, { minZoom: 9, maxZoom: 19, preferCanvas: true, zoomControl: false,
+                                   scrollWheelZoom: false, zoomAnimation: false });
+    const ajuster = ([ouest, sud, est, nord]) => {
+        carte.fitBounds([[sud, ouest], [nord, est]], { padding: [24, 24], maxZoom: 17 });
+    };
+    ajuster(limites);
+    L.control.zoom({ zoomInTitle: "Agrandir la carte", zoomOutTitle: "Réduire la carte" }).addTo(carte);
+    L.control.scale({ imperial: false }).addTo(carte);
+    const fond = L.tileLayer(tuilesOSM, {
+        attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
+    });
+    let tuilesRecues = false;
+    fond.on("tileload", () => {
+        tuilesRecues = true;
+        indicationTuiles.hidden = true;
+    });
+    fond.on("tileerror", () => { indicationTuiles.hidden = tuilesRecues; });
+    fond.addTo(carte);
+    if (quartiers.length) {
+        L.geoJSON(quartiers, { interactive: false, style: { color: "#6a7f80", weight: 1, opacity: 0.55, fill: false } }).addTo(carte);
+    }
+
+    const calque = L.DomUtil.create("canvas", "ia-osm-points leaflet-zoom-hide", carte.getPanes().overlayPane);
+    calque.setAttribute("aria-hidden", "true");
+    const contexte = calque.getContext("2d");
+    let arbres = [];
+    let image;
+
+    function redessiner() {
+        cancelAnimationFrame(image);
+        image = requestAnimationFrame(() => {
+            const taille = carte.getSize();
+            const pixels = Math.min(2, window.devicePixelRatio || 1);
+            L.DomUtil.setPosition(calque, carte.containerPointToLayerPoint([0, 0]));
+            calque.style.width = `${taille.x}px`;
+            calque.style.height = `${taille.y}px`;
+            calque.width = taille.x * pixels;
+            calque.height = taille.y * pixels;
+            contexte.scale(pixels, pixels);
+            const cadre = carte.getBounds().pad(0.02);
+            const ouest = cadre.getWest(), est = cadre.getEast(), nord = cadre.getNorth(), sud = cadre.getSouth();
+            const rayon = carte.getZoom() >= 16 ? 3.5 : carte.getZoom() >= 13 ? 2 : 1.15;
+            contexte.globalAlpha = carte.getZoom() >= 16 ? 0.95 : 0.8;
+            for (const [lon, lat, , , , dhp] of arbres) {
+                if (lon < ouest || lon > est || lat < sud || lat > nord) continue;
+                const { x, y } = carte.latLngToContainerPoint([lat, lon]);
+                contexte.fillStyle = couleurDhp(dhp);
+                contexte.beginPath();
+                contexte.arc(x, y, rayon, 0, 2 * Math.PI);
+                contexte.fill();
+            }
+        });
+    }
+
+    carte.on("moveend resize", redessiner);
+    new ResizeObserver(() => carte.invalidateSize({ pan: false })).observe(conteneur);
+    carte.on("click", (event) => {
+        const rayon = 8;
+        const nordOuest = carte.containerPointToLatLng(event.containerPoint.subtract([rayon, rayon]));
+        const sudEst = carte.containerPointToLatLng(event.containerPoint.add([rayon, rayon]));
+        let plusProche;
+        let distanceMin = rayon ** 2;
+        for (const point of arbres) {
+            const [lon, lat] = point;
+            if (lon < nordOuest.lng || lon > sudEst.lng || lat < sudEst.lat || lat > nordOuest.lat) continue;
+            const { x, y } = carte.latLngToContainerPoint([lat, lon]);
+            const distance = (x - event.containerPoint.x) ** 2 + (y - event.containerPoint.y) ** 2;
+            if (distance < distanceMin) {
+                plusProche = point;
+                distanceMin = distance;
+            }
+        }
+        if (plusProche) {
+            L.popup().setLatLng([plusProche[1], plusProche[0]])
+                .setContent(detailsArbre(plusProche, donnees)).openOn(carte);
+        }
+    });
+
+    return {
+        ajuster,
+        afficher(points) {
+            arbres = points;
+            carte.closePopup();
+            redessiner();
+        },
+    };
+}

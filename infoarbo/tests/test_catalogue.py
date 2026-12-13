@@ -162,7 +162,7 @@ def test_apercu_csv_borne_et_echappe(portail):
     reponse = client.get("/infoarbo/ressources/statistiques-dhp.csv")
     contenu = reponse.get_data(as_text=True)
     assert reponse.status_code == 200
-    assert "<th scope=\"col\">Arrondissement</th>" in contenu
+    assert '>Arrondissement <span aria-hidden="true">↕</span></a>' in contenu
     assert "&lt;script&gt;texte&lt;/script&gt;" in contenu
     assert "Ligne hors aperçu" not in contenu
     assert "Lignes 1 à 20 sur 21" in contenu
@@ -231,8 +231,58 @@ def test_apercu_nomme_les_arbres_et_preserve_le_csv(portail, nom, entete, libell
     (resultats / nom).write_bytes(contenu)
 
     page = client.get(f"/infoarbo/ressources/{nom}").get_data(as_text=True)
-    assert f'<th scope="col">{libelle}</th>' in page
+    assert f'>{libelle} <span aria-hidden="true">↕</span></a>' in page
     assert client.get(f"/infoarbo/telecharger/{nom}").data == contenu
+
+
+@pytest.mark.parametrize("ordre, premier, en_tete", [("asc", 1, "ascending"), ("desc", 24, "descending")])
+def test_tri_csv_avant_pagination_et_apres_recherche(portail, ordre, premier, en_tete):
+    client, resultats, *_ = portail
+    chemin = resultats / "statistiques-dhp.csv"
+    with chemin.open("w", encoding="utf-8", newline="") as fichier:
+        ecrivain = csv.writer(fichier)
+        ecrivain.writerow(["Arrondissement", "DHP"])
+        ecrivain.writerows((f"Arbre {i:02}", i) for i in (12, 9, *range(24, 12, -1), *range(1, 9), 10, 11))
+        ecrivain.writerows([("Hors filtre", 200), ("Arbre sans mesure", "")])
+    url = "/infoarbo/ressources/statistiques-dhp.csv"
+    suite = {"q": "arbre", "tri": 1, "ordre": ordre}
+    page = client.get(url, query_string=suite).get_data(as_text=True)
+    assert f'<th scope="col" aria-sort="{en_tete}">' in page
+    assert page.split("<tbody>", 1)[1].lstrip().startswith(f"<tr><td>Arbre {premier:02}</td>")
+    assert "Arbre sans mesure" not in page and "Hors filtre" not in page
+    assert f'?page=2&amp;q=arbre&amp;tri=1&amp;ordre={ordre}#apercu-csv">Suivante' in page
+    assert 'name="tri" value="1"' in page and f'name="ordre" value="{ordre}"' in page
+    derniere = client.get(url, query_string={**suite, "page": 2}).get_data(as_text=True)
+    assert "Lignes 21 à 25 sur 25" in derniere
+    assert derniere.split("</tbody>", 1)[0].rstrip().endswith("<tr><td>Arbre sans mesure</td><td></td></tr>")
+
+
+def test_tri_csv_texte_ignore_les_accents_et_les_indices_invalides(portail):
+    client, resultats, *_ = portail
+    (resultats / "arbres-par-rue.csv").write_text("Rue\nVerdun\nÉrables\nahuntsic\n", encoding="utf-8")
+    url = "/infoarbo/ressources/arbres-par-rue.csv"
+    texte = client.get(url, query_string={"tri": 0}).get_data(as_text=True)
+    assert texte.index("<td>ahuntsic</td>") < texte.index("<td>Érables</td>") < texte.index("<td>Verdun</td>")
+    invalide = client.get(url, query_string={"tri": 999}).get_data(as_text=True)
+    assert "aria-sort" not in invalide
+    assert invalide.index("<td>Verdun</td>") < invalide.index("<td>Érables</td>")
+
+
+def test_cartes_et_exports_accessibles_depuis_le_catalogue(portail):
+    client, resultats, *_ = portail
+    assert client.get("/infoarbo/cartes").status_code == 404
+    (resultats / "carte-arbres.json").write_text("{}", encoding="utf-8")
+    (resultats / "carte-canopee.json").write_text("{}", encoding="utf-8")
+    (resultats / "diversite-par-arrondissement.csv").write_text("arrondissement,genres\nLachine,5\n", encoding="utf-8")
+    accueil = client.get("/infoarbo/").get_data(as_text=True)
+    assert 'href="/infoarbo/cartes">Cartes des arbres publics' in accueil
+    page = client.get("/infoarbo/cartes").get_data(as_text=True)
+    assert 'data-carte-arbres="/infoarbo/telecharger/carte-arbres.json"' in page
+    assert 'data-carte-canopee="/infoarbo/telecharger/carte-canopee.json"' in page
+    assert 'src="/infoarbo/assets/leaflet/leaflet.js"' in page
+    assert 'href="/infoarbo/assets/leaflet/leaflet.css"' in page
+    assert client.get("/infoarbo/assets/leaflet/leaflet.js").status_code == 200
+    assert client.get("/infoarbo/ressources/diversite-par-arrondissement.csv").status_code == 200
 
 
 def test_image_diffusee_avec_requetes_conditionnelles(portail):

@@ -1,0 +1,126 @@
+{% extends "infoarbo/page.html" %}
+
+{% block styles %}
+    {{ super() }}
+    <link rel="stylesheet" href="{{ lien('infoarbo.static', filename='leaflet/leaflet.css') }}">
+{% endblock %}
+
+{% macro commandes_carte() %}
+<div class="ia-carte-zoom" aria-label="Zoom de la carte">
+    <button type="button" data-zoom="1.5" aria-label="Agrandir la carte">+</button>
+    <button type="button" data-zoom="0.6666667" aria-label="Réduire la carte">−</button>
+    <button type="button" data-recentrer>Recentrer</button>
+</div>
+{% endmacro %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail">
+    <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour au catalogue</a></p>
+    <h1>Cartes des arbres publics</h1>
+    {% if canopee_disponible %}
+    <nav class="ia-raccourcis" aria-label="Choisir une carte">
+        <a href="#arbres-par-rue">Arbres par rue</a>
+        <a href="#canopee-par-quartier">Canopée par quartier</a>
+    </nav>
+    {% endif %}
+
+    <section class="ia-carte-section" id="arbres-par-rue" aria-labelledby="titre-carte-arbres"
+             data-carte-arbres="{{ lien('infoarbo.telecharger', nom='carte-arbres.json') }}">
+        <h2 id="titre-carte-arbres">Arbres par rue</h2>
+        <p class="ia-carte-statut" role="status">Chargement de la carte…</p>
+        <div class="ia-carte-interface" hidden>
+            <div class="ia-carte-controles">
+                <label>Arrondissement <select data-arrond><option value="">Tous</option></select></label>
+                <label>Essence <select data-essence><option value="">Toutes</option></select></label>
+                <label>Rue ou parc <input data-lieu type="search" autocomplete="off"></label>
+                <label>Arbres remarquables
+                    <select data-remarquable>
+                        <option value="">Tous les arbres</option>
+                        <option value="1">Remarquables seulement</option>
+                        <option value="0">Non remarquables seulement</option>
+                        <option value="inconnu">Statut non renseigné</option>
+                    </select>
+                </label>
+                <fieldset class="ia-carte-plage">
+                    <legend>DHP (cm)</legend>
+                    <label>Minimum <input data-dhp-min type="number" min="0" step="any" value="60"></label>
+                    <label>Maximum <input data-dhp-max type="number" min="0" step="any"></label>
+                </fieldset>
+                <fieldset class="ia-carte-plage">
+                    <legend>Année de plantation</legend>
+                    <label>Depuis <input data-annee-min type="number" min="1" max="9999"></label>
+                    <label>Jusqu’à <input data-annee-max type="number" min="1" max="9999"></label>
+                </fieldset>
+                <div class="ia-carte-actions">
+                    <label><input data-afficher-arbres type="checkbox" checked> Afficher les arbres</label>
+                    <button type="button" data-effacer-filtres>Effacer les filtres</button>
+                </div>
+            </div>
+            <p class="ia-carte-statut" data-erreur-filtres role="status" hidden></p>
+            <div class="ia-carte-panneau">
+                <div class="ia-carte-vue">
+                    <div class="ia-carte-osm" data-carte-osm role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
+                    <button class="ia-carte-recentrer" type="button" data-recentrer-resultats>Cadrer les résultats</button>
+                    <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
+                </div>
+                <div class="ia-carte-tableau">
+                    <h3>Rues les plus représentées</h3>
+                    <div class="ia-table" role="region" aria-label="Rues et arbres affichés" tabindex="0">
+                        <table>
+                            <thead><tr><th scope="col">Rue et arrondissement</th><th scope="col">Arbres</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <p><a href="{{ lien('infoarbo.consulter', nom='arbres-par-rue.csv') }}">Consulter toutes les rues</a></p>
+                </div>
+            </div>
+            <div class="ia-carte-legende" aria-label="Légende des diamètres">
+                <span><i class="ia-point" style="--ia-teinte: #59656a"></i> DHP indisponible</span>
+                <span><i class="ia-point" style="--ia-teinte: #288270"></i> Moins de 60 cm</span>
+                <span><i class="ia-point" style="--ia-teinte: #146051"></i> 60 à moins de 90 cm</span>
+                <span><i class="ia-point" style="--ia-teinte: #775199"></i> 90 à moins de 120 cm</span>
+                <span><i class="ia-point" style="--ia-teinte: #512773"></i> 120 cm et plus</span>
+            </div>
+        </div>
+    </section>
+
+    {% if canopee_disponible %}
+    <section class="ia-carte-section" id="canopee-par-quartier" aria-labelledby="titre-carte-canopee"
+             data-carte-canopee="{{ lien('infoarbo.telecharger', nom='carte-canopee.json') }}">
+        <h2 id="titre-carte-canopee">Canopée de 2019 et grands arbres par quartier</h2>
+        <p>La canopée couvre les arbres publics et privés. La densité compte les arbres publics recensés dont le DHP atteint 60 cm.</p>
+        <p class="ia-carte-statut" role="status">Chargement de la carte…</p>
+        <div class="ia-carte-interface" hidden>
+            <div class="ia-carte-controles">
+                <label>Canopée maximale (%) <input data-canopee type="number" min="0" max="100" step="any" value="20" required></label>
+                <label>Grands arbres au maximum par km² <input data-densite type="number" min="0" step="any" value="50" required></label>
+            </div>
+            <div class="ia-carte-panneau">
+                <div class="ia-carte-vue">
+                    {{ commandes_carte() }}
+                    <canvas tabindex="0" role="img" aria-label="Quartiers selon la canopée et la densité de grands arbres"></canvas>
+                </div>
+                <div class="ia-carte-tableau">
+                    <h3>Quartiers sous les deux seuils</h3>
+                    <div class="ia-table" role="region" aria-label="Canopée et grands arbres des quartiers sélectionnés" tabindex="0">
+                        <table>
+                            <thead><tr><th scope="col">Quartier</th><th scope="col">Canopée (%)</th><th scope="col">Grands arbres/km²</th></tr></thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                    <p><a href="{{ lien('infoarbo.consulter', nom='canopee-par-quartier.csv') }}">Consulter tous les quartiers</a></p>
+                </div>
+            </div>
+            <div class="ia-carte-legende" aria-label="Légende des quartiers">
+                <span><i class="ia-zone" style="--ia-teinte: #a71930"></i> Sous les deux seuils</span>
+                <span><i class="ia-zone" style="--ia-teinte: #a8cebf"></i> Autres quartiers avec données</span>
+                <span><i class="ia-zone" style="--ia-teinte: #e0dfe2"></i> Données incomplètes</span>
+            </div>
+        </div>
+    </section>
+    {% endif %}
+    <noscript><p>JavaScript est nécessaire pour afficher les cartes interactives. <a href="{{ lien('infoarbo.consulter', nom='arbres-par-rue.csv') }}">Tableau des rues</a>{% if canopee_disponible %} · <a href="{{ lien('infoarbo.consulter', nom='canopee-par-quartier.csv') }}">Tableau de la canopée par quartier</a>{% endif %}</p></noscript>
+</div>
+<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>
+<script type="module" src="{{ lien('infoarbo.static', filename='cartes.mjs') }}"></script>
+{% endblock %}

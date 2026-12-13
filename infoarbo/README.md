@@ -40,7 +40,7 @@ Sur Ubuntu, avec `just` installé, lance cette commande depuis `infoarbo/`.
 just deps
 ```
 
-La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv`, `csvkit` pour `csvcut` et `libreoffice-calc` pour les PDF. Il installe Matplotlib, NumPy, openpyxl, Flask et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
+La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv`, `csvkit` pour `csvcut` et `libreoffice-calc` pour les PDF. Il installe les dépendances Python dans `venv/`, dont Shapely, pyproj et ijson pour l’analyse de la canopée. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
 
 Les recettes trouvent automatiquement les exécutables de `venv/bin/`. APT demande des droits administrateur si des paquets système manquent. `just deps` peut être relancée. `just all` l’exécute avant la synchronisation et l’export des essences.
 
@@ -109,6 +109,25 @@ Les mois sans capture et les arrondissements absents d’une capture ont des val
 
 La canopée de 2019 reste disponible comme référence dans `basic_stat` et le joyplot. Une série de canopée demande des mesures à plusieurs dates.
 
+### Analyses par arrondissement, rue, secteur et quartier
+
+`just publier` calcule ces analyses à partir des captures importées. La diversité, les cohortes et les cartes utilisent la dernière capture et indiquent sa date.
+
+- **Diversité par arrondissement.** Les deux premières lettres de `Sigle` désignent le genre et les quatre premières désignent l’essence. Le calcul normalise la casse et ignore les préfixes qui contiennent autre chose que le nombre de lettres requis. Le tableau distingue le nombre d’arbres recensés, le nombre d’arbres classés, la richesse (nombre de préfixes distincts), la diversité effective et la part des trois catégories dominantes. La diversité effective vaut `exp(−Σ p × ln(p))`, où `p` est la proportion de chaque préfixe parmi les arbres classés au niveau considéré. Elle s’exprime comme un nombre équivalent de catégories également fréquentes. Le tableau de composition donne le rang et la part de chaque préfixe.
+- **Cohortes de plantation.** Pour chaque arrondissement, les comptes à 5, 10 et 20 ans sont cumulatifs et calculés à la date locale de la capture. Le tableau indique aussi le nombre et la part des dates manquantes ainsi que les dates postérieures à la capture.
+- **Arbres par rue.** La carte affiche les arbres géolocalisés sur un fond OpenStreetMap. Les filtres portent sur l’arrondissement, l’essence, la rue ou le parc, l’intervalle de DHP, l’intervalle des années de plantation et le statut d’arbre remarquable. Le seuil initial de DHP est de 60 cm. **Effacer les filtres** affiche aussi les arbres sans DHP valide. Clique sur un arbre pour voir son sigle, sa position dans le relevé et les mesures disponibles. Le tableau adjacent montre jusqu’à 20 rues parmi les résultats filtrés. Le CSV des rues agrège le relevé par arrondissement et nom de rue, y compris les arbres sans coordonnées. [OpenStreetMap et ses contributeurs](https://www.openstreetmap.org/copyright)
+- **Canopée par quartier.** Les surfaces de canopée de 2019, publique et privée, sont fusionnées et découpées selon les quartiers de référence en habitation de Montréal. Le calcul divise leur aire par la superficie des polygones de quartier en EPSG:2950. Les grands arbres publics de la capture (DHP d’au moins 60 cm) sont comptés par inclusion spatiale et rapportés au km². Les quartiers sans mesure de DHP géolocalisée sont signalés comme incomplets. La carte permet de choisir les deux seuils. [Quartiers de référence de la Ville de Montréal](https://open.canada.ca/data/fr/dataset/f38c91a1-e33f-4475-a112-3b84b1c60c1e) · [Codes de projection au Québec](https://mrnf.gouv.qc.ca/wp-content/uploads/CO_codes_epsg_quebec.pdf)
+- **Journal mensuel par secteur.** Les tableaux comparent la dernière capture de chaque mois civil de Montréal avec celle du mois précédent. Ils rapportent les variations du nombre d’arbres, de la richesse en essences, des grands DHP et du DHP moyen. Un export détaille les variations par préfixe d’essence dans les secteurs observés les deux mois. Les comparaisons sans secteur ou sans capture antérieure restent vides. Les variations décrivent le relevé et peuvent aussi refléter des corrections ou des changements de couverture.
+
+`just sync data quartierreferencehabitation.geojson` télécharge les limites des quartiers. Si le portail municipal bloque le téléchargement, la copie publique suivante peut servir de source. [Copie GeoJSON des quartiers](https://www.arcgis.com/home/item.html?id=ef4208828b654e59880541f0c046d854)
+
+```sh
+curl -fL https://www.arcgis.com/sharing/rest/content/items/ef4208828b654e59880541f0c046d854/data \
+    -o data/quartierreferencehabitation.geojson
+```
+
+Le premier calcul de la canopée parcourt l’archive géographique. Les publications suivantes réutilisent le résultat tant que les empreintes des deux fichiers géographiques correspondent.
+
 ### Catalogue web et intégration CKAN
 
 Depuis `infoarbo/`, prépare les dépendances et les données, puis publie les résultats.
@@ -127,13 +146,14 @@ L’aperçu Flask est disponible sur `http://127.0.0.1:5000/infoarbo/`. Pour uti
 
 Au bas du catalogue, chaque arrondissement rassemble ses graphiques de suivi mensuel et annuel et ses fichiers d’essences, lorsqu’ils sont publiés.
 
-Les aperçus des CSV affichent 20 lignes par page. La recherche parcourt toutes les colonnes et toutes les lignes du fichier. Elle ignore les accents et la casse, et conserve le filtre lors des déplacements ou d’un accès direct à un numéro de page.
+Les aperçus des CSV affichent 20 lignes par page. La recherche parcourt toutes les colonnes et toutes les lignes du fichier et ignore les accents et la casse. Clique sur un en-tête pour trier tout le résultat filtré, puis à nouveau pour inverser l’ordre. Le tri compare les nombres par valeur et le texte sans tenir compte des accents ni de la casse. Les cellules vides viennent en dernier. La recherche et le tri sont conservés lors de la pagination.
 
 Dans **Explorer la distribution**, règle les DHP minimal et maximal et le lissage gaussien avec les curseurs ou les champs numériques. Les bornes, fixées au départ à 0 et 150 cm, sont inclusives. Elles déterminent les arbres qui contribuent aux courbes, à la part des DHP d’au moins 60 cm et aux déciles. La moyenne conserve en plus sa limite de 230 cm. Le lissage agit sur les courbes à partir des classes de 5 cm. Les déciles D1 à D9 sont calculés sur les diamètres mesurés, avec interpolation entre deux valeurs si nécessaire. Sélectionne un décile sur le graphique ou ouvre le tableau sous le graphique pour lire toutes les valeurs en centimètres. L’indice de canopée reste celui de 2019.
 
 | Route | Résultat |
 |---|---|
 | `/infoarbo/` | Page du catalogue et joyplot |
+| `/infoarbo/cartes` | Cartes interactives des arbres et de la canopée |
 | `/infoarbo/ressources/<nom>` | Page de la ressource et aperçu si le format le permet |
 | `/infoarbo/telecharger/<nom>` | Fichier à télécharger |
 | `/infoarbo/image/<nom>` | Graphique PNG intégré |
@@ -156,7 +176,7 @@ ckanext.infoarbo.reference_dir = /chemin/vers/arboville/infoarbo/references
 
 Redémarre CKAN et ouvre `/infoarbo/`. Les pages héritent de `page.html` du thème actif. Avec le plugin `montreal-theme` installé et activé, elles reprennent donc l’en-tête, la navigation et le pied de page du portail montréalais. Les feuilles de style d’InfoArbo s’appliquent à son catalogue. [Gabarits CKAN](https://docs.ckan.org/en/2.11/theming/templates.html) · [Extension du thème montréalais](https://github.com/keitaroinc/ckanext-montreal-theme)
 
-Les téléchargements sont publics sur les routes du catalogue. Ils sont limités aux résultats reconnus, aux trois sources municipales, à la référence de canopée et aux CSV horodatés dont le nom suit la convention de `just snapshot`. Les routes affichent les fichiers disponibles au moment de la requête. Pour vérifier une instance installée après publication, lance `just test-ckan https://ton-portail.example/`.
+Les téléchargements sont publics sur les routes du catalogue. Ils sont limités aux résultats reconnus, aux sources municipales reconnues, à la référence de canopée et aux CSV horodatés dont le nom suit la convention de `just snapshot`. Les routes affichent les fichiers disponibles au moment de la requête. Pour vérifier une instance installée après publication, lance `just test-ckan https://ton-portail.example/`.
 
 ### Graphiques statiques
 

@@ -45,7 +45,7 @@ class TestInfoArbo:
     def workspace(self, tmp_path):
         self.root = tmp_path
         for filename in ("justfile", "schema.sql", "ingest.sql", "ckanext/infoarbo/__init__.py",
-                         "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py"):
+                         "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py", "ckanext/infoarbo/cartographie.py"):
             destination = self.root / filename
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(PROJECT / filename, destination)
@@ -171,9 +171,9 @@ class TestInfoArbo:
         assert update == "update"
         assert install.split()[:5] == ["install", "-y", "csvkit", "libreoffice-calc", "python3-venv"]
         assert (self.root / "pip.log").read_text().splitlines() == [
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest -e .",
+            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e .",
             "-m pip install duckdb-cli",
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest -e .",
+            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e .",
         ]
 
     def test_synchronise_les_deux_sources(self):
@@ -716,13 +716,16 @@ class TestInfoArbo:
         assert {p.name: p.read_bytes() for p in dossier.iterdir()} == exports
 
     def test_publier_avec_des_dossiers_configures(self):
-        for nom in ("graphiques.py", "suivi.py", "suivi.sql", "siglenom.py", "publication.sql", "statistiques.sql"):
+        for nom in ("graphiques.py", "suivi.py", "suivi.sql", "siglenom.py", "publication.sql", "statistiques.sql", "analyses.sql"):
             shutil.copyfile(PROJECT / nom, self.root / nom)
         shutil.copytree(PROJECT / "references", self.root / "references")
         self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
         self.substitute_libreoffice()
 
-        contenu = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "Sigle": "AC", "DHP": 30})
+        contenu = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "Sigle": "ACSAQ", "DHP": 30,
+                                 "Essence_latin": "Acer saccharum", "Essence_fr": "Érable à sucre",
+                                 "Date_Plantation": "2004-06-10", "Arbre_remarquable": "O", "NOM_PARC": "LaSalle",
+                                 "Rue": "Saint-Joseph", "No_civique": "0012", "Longitude": -73.67, "Latitude": 45.43})
         capture = self.archive("20240101T120000000000000", contenu)
         donnees = self.root / "données locales"
         (self.root / "data").rename(donnees)
@@ -736,12 +739,55 @@ class TestInfoArbo:
         assert pdf.read_bytes() == b"%PDF-1.7"
         assert (destination / "distribution-dhp.json").is_file()
         assert (destination / "suivi-mensuel-LAC.png").is_file()
+        assert (destination / "diversite-par-arrondissement.csv").is_file()
+        carte = json.loads((destination / "carte-arbres.json").read_text(encoding="utf-8"))
+        assert carte["points"] == [[-73.67, 45.43, 0, 0, 0, 30, 2004, 1, 0, 0, "0012"]]
+        assert carte["taxons"] == [["ACSAQ", "Acer saccharum", "Érable à sucre"]]
+        assert carte["parcs"] == ["LaSalle"]
         assert not (destination / "infoarbo.duckdb").exists()
 
         (donnees / "snapshots" / capture.name).write_text("capture modifiée", encoding="utf-8")
         self.command(*commande, succeeds=False)
         assert pdf.read_bytes() == b"%PDF-1.7"
         assert list(destination.glob(".publication.*")) == []
+
+    def test_analyses_distinguent_genre_essence_et_conservent_les_lacunes(self):
+        def releve(*arbres):
+            return inventory_csv(*({"ARROND": 24, "ARROND_NOM": "Lachine", "Code_secteur": 12, "Rue": "Saint-Joseph",
+                                     "Longitude": -73.67, "Latitude": 45.43, **arbre} for arbre in arbres))
+
+        actuel = releve(
+            {"Sigle": " acsask ", "DHP": 90, "Date_Plantation": "2020-04-03"},
+            {"Sigle": "ACSA01", "DHP": 30, "Date_Plantation": "2017-01-01"},
+            {"Sigle": "ACRU", "DHP": 45, "Date_Plantation": "2010-01-01"},
+            {"Sigle": "QURU", "DHP": 100, "Date_Plantation": "2000-01-01"},
+            {"Sigle": "QU", "DHP": 80, "Date_Plantation": "2025-01-01"},
+            {},
+        )
+        self.archive("20240101T120000000000000", releve({"Sigle": "ACSA"}, {"Sigle": "ACSA"}))
+        self.archive("20240201T120000000000000", actuel)
+        self.archive("20240401T120000000000000", actuel)
+        self.ingest()
+        self.env["INFOARBO_ANALYSES_DEST"] = str(self.root)
+        self.command("duckdb", "-readonly", "-batch", "-bail", str(self.database), "-f", str(PROJECT / "analyses.sql"))
+
+        def lire(nom):
+            with (self.root / nom).open(encoding="utf-8", newline="") as source:
+                return list(csv.DictReader(source))
+
+        [diversite] = lire("diversite-par-arrondissement.csv")
+        assert [diversite[c] for c in ("arbres_classes_genre", "nombre_de_genres", "diversite_genres")] == ["5", "2", "1.96"]
+        assert [diversite[c] for c in ("arbres_classes_essence", "nombre_d_essences", "diversite_essences")] == ["4", "3", "2.83"]
+        [cohorte] = lire("cohortes-plantation.csv")
+        assert [cohorte[f"plantes_depuis_{annees}_ans"] for annees in (5, 10, 20)] == ["1", "2", "3"]
+        assert cohorte["dates_manquantes"] == cohorte["dates_posterieures_a_la_capture"] == "1"
+        assert lire("arbres-par-rue.csv")[0]["grands_arbres"] == "3"
+        journal = {ligne["mois"]: ligne for ligne in lire("changements-mensuels.csv")}
+        assert journal["2024-02-01"]["variation_arbres"] == "4"
+        assert journal["2024-03-01"]["comparaison"] == "Capture manquante"
+        assert not journal["2024-04-01"]["variation_arbres"]
+        variations = lire("changements-essences-mensuels.csv")
+        assert {ligne["essence"]: ligne["variation_arbres"] for ligne in variations} == {"ACRU": "1", "QURU": "1"}
 
 
 @pytest.mark.parametrize("port", [587, 465])

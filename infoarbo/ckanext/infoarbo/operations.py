@@ -92,6 +92,8 @@ def prendre_capture(donnees, urls, capture_utc):
 
 
 def publier_catalogue(donnees, destination):
+    from .cartographie import produire_cartes
+
     with verrouiller(destination), TemporaryDirectory(prefix=".publication.", dir=destination) as dossier:
         temporaire = Path(dossier)
         base = temporaire / "infoarbo.duckdb"
@@ -108,6 +110,9 @@ def publier_catalogue(donnees, destination):
                                       INFOARBO_PUBLICATION_DEST=str(temporaire)),
             check=True,
         )
+        subprocess.run(["duckdb", "-readonly", "-batch", "-bail", "-f", "analyses.sql", base],
+                       env=environnement_outils(INFOARBO_ANALYSES_DEST=str(temporaire)), check=True)
+        produire_cartes(donnees, temporaire)
         for fichier in temporaire.iterdir():
             if fichier.suffix in {".csv", ".json", ".png"}:
                 fichier.replace(destination / fichier.name)

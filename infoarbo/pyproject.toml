@@ -19,4 +19,4 @@ infoarbo = "ckanext.infoarbo.plugin:InfoArboPlugin"
 include = ["ckanext.infoarbo*"]
 
 [tool.setuptools.package-data]
-"ckanext.infoarbo" = ["templates/infoarbo/*.html", "assets/*.css", "assets/*.mjs"]
+"ckanext.infoarbo" = ["templates/infoarbo/*.html", "assets/*.css", "assets/*.mjs", "assets/leaflet/*"]

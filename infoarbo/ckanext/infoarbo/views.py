@@ -46,7 +46,15 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         joyplot = ressources.get("distribution-dhp.png")
         return rendu("infoarbo/accueil.html", cadre=cadre, lien=lien, titre="InfoArbo",
                      sections=sections, arrondissements=arrondissements,
-                     joyplot=joyplot[0] if joyplot else None)
+                     joyplot=joyplot[0] if joyplot else None, cartes_disponibles="carte-arbres.json" in ressources)
+
+    @routes.get("/cartes")
+    def cartes():
+        ressources = catalogue(dossiers())
+        if "carte-arbres.json" not in ressources:
+            abort(404)
+        return rendu("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
+                     canopee_disponible="carte-canopee.json" in ressources)
 
     @routes.get("/ressources/<nom>")
     def consulter(nom):
@@ -58,7 +66,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             page = max(1, request.args.get("page", 1, type=int))
             recherche = request.args.get("q", "").strip()[:200]
             try:
-                apercu = lire_apercu(chemin, page, recherche)
+                apercu = lire_apercu(chemin, page, recherche, request.args.get("tri", type=int), request.args.get("ordre"))
             except (FileNotFoundError, PermissionError):
                 abort(404)
             except (UnicodeError, csv.Error):

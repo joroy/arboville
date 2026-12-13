@@ -2,7 +2,7 @@
 
 {% macro lien_page(numero, libelle, actif) %}
     {% if actif %}
-    <a href="{{ lien('infoarbo.consulter', nom=fichier.nom, page=numero, q=recherche or none) }}#apercu-csv">{{ libelle }}</a>
+    <a href="{{ lien('infoarbo.consulter', nom=fichier.nom, page=numero, q=recherche or none, tri=apercu.tri, ordre=apercu.ordre if apercu.tri is not none else none) }}#apercu-csv">{{ libelle }}</a>
     {% else %}
     <span aria-disabled="true">{{ libelle }}</span>
     {% endif %}
@@ -35,11 +35,12 @@
     <section id="apercu-csv" aria-labelledby="titre-apercu">
         <h2 id="titre-apercu">Aperçu du fichier</h2>
         <form class="ia-recherche" action="{{ url_apercu }}#apercu-csv" method="get" role="search">
+            {% if apercu.tri is not none %}<input type="hidden" name="tri" value="{{ apercu.tri }}"><input type="hidden" name="ordre" value="{{ apercu.ordre }}">{% endif %}
             <label for="recherche-csv">Rechercher dans le fichier</label>
             <div class="ia-controles-csv">
                 <input id="recherche-csv" type="search" name="q" value="{{ recherche }}" maxlength="200">
                 <button class="ia-bouton" type="submit">Rechercher</button>
-                {% if recherche %}<a href="{{ url_apercu }}#apercu-csv">Effacer la recherche</a>{% endif %}
+                {% if recherche %}<a href="{{ lien('infoarbo.consulter', nom=fichier.nom, tri=apercu.tri, ordre=apercu.ordre if apercu.tri is not none else none) }}#apercu-csv">Effacer la recherche</a>{% endif %}
             </div>
         </form>
         {% if apercu.total %}
@@ -50,6 +51,7 @@
             {{ lien_page(apercu.page - 1, 'Précédente', apercu.page > 1) }}
             <form class="ia-controles-csv" action="{{ url_apercu }}#apercu-csv" method="get">
                 {% if recherche %}<input type="hidden" name="q" value="{{ recherche }}">{% endif %}
+                {% if apercu.tri is not none %}<input type="hidden" name="tri" value="{{ apercu.tri }}"><input type="hidden" name="ordre" value="{{ apercu.ordre }}">{% endif %}
                 <label for="page-csv">Page</label>
                 <input id="page-csv" type="number" name="page" min="1" max="{{ apercu.pages }}" value="{{ apercu.page }}" required>
                 <span>sur {{ apercu.pages }}</span>
@@ -62,7 +64,15 @@
         {% set libelles = {'nb_fiches': 'Nombre d’arbres', 'Fiches avec DHP valide': 'Arbres avec DHP valide'} %}
         <div class="ia-table" role="region" aria-labelledby="titre-apercu" tabindex="0">
             <table aria-labelledby="titre-apercu">
-                <thead><tr>{% for colonne in apercu.entete %}<th scope="col">{{ libelles.get(colonne, colonne) }}</th>{% endfor %}</tr></thead>
+                <thead><tr>
+                    {% for colonne in apercu.entete %}
+                    {% set active = loop.index0 == apercu.tri %}
+                    {% set croissant = apercu.ordre == 'asc' %}
+                    <th scope="col"{% if active %} aria-sort="{{ 'ascending' if croissant else 'descending' }}"{% endif %}>
+                        <a href="{{ lien('infoarbo.consulter', nom=fichier.nom, q=recherche or none, tri=loop.index0, ordre='desc' if active and croissant else 'asc') }}#apercu-csv">{{ libelles.get(colonne, colonne) }} <span aria-hidden="true">{{ ('↑' if croissant else '↓') if active else '↕' }}</span></a>
+                    </th>
+                    {% endfor %}
+                </tr></thead>
                 <tbody>
                     {% for ligne in apercu.lignes %}
                     <tr>{% for valeur in ligne %}<td>{{ valeur }}</td>{% endfor %}</tr>
