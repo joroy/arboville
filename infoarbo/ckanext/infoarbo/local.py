@@ -1,0 +1,34 @@
+import argparse
+from pathlib import Path
+
+from flask import Flask, redirect, url_for
+
+from .views import creer_routes
+
+
+def creer_app(resultats, donnees, references):
+    app = Flask(__name__)
+    dossiers = {"resultats": resultats, "donnees": donnees, "references": references}
+    app.register_blueprint(creer_routes(lambda: dossiers))
+
+    @app.get("/")
+    def index():
+        return redirect(url_for("infoarbo.accueil"))
+
+    return app
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Aperçu local du catalogue InfoArbo.")
+    parser.add_argument("resultats", type=Path)
+    parser.add_argument("donnees", type=Path)
+    parser.add_argument("references", type=Path)
+    parser.add_argument("--port", type=int, default=5000)
+    args = parser.parse_args()
+    app = creer_app(args.resultats, args.donnees, args.references)
+    app.config["TEMPLATES_AUTO_RELOAD"] = True
+    app.run(host="127.0.0.1", port=args.port, use_reloader=True)
+
+
+if __name__ == "__main__":
+    main()

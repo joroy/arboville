@@ -2,6 +2,7 @@ import argparse
 import csv
 from datetime import date, timedelta
 from pathlib import Path
+import re
 
 import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
@@ -24,7 +25,7 @@ def draw_history(rows, period):
     figure, axes = plt.subplots(2, 2, sharex=True, figsize=(10, 6), layout="constrained")
     figure.suptitle(f"Suivi {period} · {rows[0]['acronyme']} · {rows[0]['ARROND_NOM']}")
     for axis, (field, title) in zip(axes.flat, (
-        ("nb_arbres", "Fiches d’arbres"),
+        ("nb_arbres", "Arbres recensés"),
         ("dhp_moyen", "DHP moyen (cm)"),
         ("dhp_median", "DHP médian (cm)"),
         ("dhp_60_pct", "DHP ≥ 60 cm"),
@@ -44,22 +45,27 @@ def draw_history(rows, period):
 
 def main():
     parser = argparse.ArgumentParser(description="Trace l’évolution des indicateurs d’un arrondissement.")
-    parser.add_argument("acronyme", type=str.upper)
+    parser.add_argument("acronyme", nargs="?", type=str.upper, help="sans acronyme, trace tous les arrondissements")
     parser.add_argument("periode", choices=("mensuel", "annuel"))
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
 
     source = args.destination / f"indicateurs-{args.periode}s.csv"
+    series = {}
     with source.open(encoding="utf-8", newline="") as file:
-        rows = [row for row in csv.DictReader(file) if row["acronyme"] and row["acronyme"] == args.acronyme]
-    if not rows:
+        for row in csv.DictReader(file):
+            acronyme = row["acronyme"]
+            if acronyme and re.fullmatch(r"[A-Z]+", acronyme) and args.acronyme in (None, acronyme):
+                series.setdefault(acronyme, []).append(row)
+    if args.acronyme and not series:
         parser.exit(1, f"Aucun indicateur pour l’acronyme « {args.acronyme} ».\n")
 
-    figure = draw_history(rows, args.periode)
-    output = args.destination / f"suivi-{args.periode}-{args.acronyme}.png"
-    figure.savefig(output, dpi=200)
-    plt.close(figure)
-    print(output)
+    for acronyme, rows in series.items():
+        figure = draw_history(rows, args.periode)
+        output = args.destination / f"suivi-{args.periode}-{acronyme}.png"
+        figure.savefig(output, dpi=200)
+        plt.close(figure)
+        print(output)
 
 
 if __name__ == "__main__":

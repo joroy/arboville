@@ -1,0 +1,64 @@
+<section class="ia-joyplot" data-joyplot="{{ lien('infoarbo.telecharger', nom='distribution-dhp.json') }}">
+    <p class="ia-joyplot-statut" role="status" hidden></p>
+    <div class="ia-joyplot-interface" hidden>
+        <form class="ia-joyplot-controles">
+            <div class="ia-joyplot-parametre">
+                <label for="joyplot-minimum">DHP minimal (cm)</label>
+                <div class="ia-joyplot-reglage">
+                    <input id="joyplot-minimum-curseur" type="range" min="0" step="1" value="0" aria-label="Curseur du DHP minimal en centimètres">
+                    <input id="joyplot-minimum" type="number" min="0" step="any" value="0" required>
+                </div>
+            </div>
+            <div class="ia-joyplot-parametre">
+                <label for="joyplot-maximum">DHP maximal (cm)</label>
+                <div class="ia-joyplot-reglage">
+                    <input id="joyplot-maximum-curseur" type="range" min="1" step="1" aria-label="Curseur du DHP maximal en centimètres">
+                    <input id="joyplot-maximum" type="number" min="1" step="any" required>
+                </div>
+            </div>
+            <div class="ia-joyplot-parametre">
+                <label for="joyplot-lissage">Lissage (cm)</label>
+                <div class="ia-joyplot-reglage">
+                    <input id="joyplot-lissage-curseur" type="range" min="0.25" step="0.25" aria-label="Curseur du lissage en centimètres">
+                    <input id="joyplot-lissage" type="number" min="0.25" step="any" required>
+                </div>
+            </div>
+            <div class="ia-joyplot-parametre">
+                <label for="joyplot-deciles">Déciles sur le graphique</label>
+                <select id="joyplot-deciles">
+                    <option value="tous">Tous les déciles</option>
+                    {% for i in range(1, 10) %}
+                    <option value="{{ i }}">D{{ i }} · {{ i * 10 }} %{% if i == 5 %} (médiane){% endif %}</option>
+                    {% endfor %}
+                    <option value="aucun">Aucun</option>
+                </select>
+            </div>
+            <button type="reset">Réinitialiser</button>
+        </form>
+        <p class="ia-joyplot-erreur" role="status" hidden>Le DHP minimal doit être inférieur au DHP maximal.</p>
+        <p class="ia-joyplot-legende" id="joyplot-legende">◇ DHP moyen · │ Déciles des mesures retenues · Trait épais pour la médiane</p>
+        <div class="ia-joyplot-graphe" role="region" aria-label="Graphique des diamètres par arrondissement" tabindex="0">
+            <canvas role="img" aria-label="Joyplot du DHP par arrondissement" aria-describedby="joyplot-legende"></canvas>
+        </div>
+        <p class="ia-joyplot-note">Les courbes et les indicateurs utilisent les arbres dont le DHP est compris entre les deux bornes, inclusivement. Le lissage modifie les courbes. La canopée reste l’indice de 2019.</p>
+        <details>
+            <summary>Consulter les déciles et les autres indicateurs</summary>
+            <div class="ia-table" role="region" aria-label="Indicateurs du joyplot par arrondissement" tabindex="0">
+                <table>
+                    <thead>
+                        <tr>
+                            <th scope="col">Arrondissement</th><th scope="col">Arbres retenus</th><th scope="col">DHP moyen (cm)</th>
+                            <th scope="col">DHP ≥ 60 cm (%)</th><th scope="col">Canopée 2019 (%)</th>
+                            {% for i in range(1, 10) %}
+                            <th scope="col">D{{ i }} (cm)</th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </details>
+    </div>
+    <img class="ia-image ia-joyplot-reference" src="{{ lien('infoarbo.image', nom=fichier.nom) }}" alt="{{ fichier.titre }}">
+</section>
+<script type="module" src="{{ lien('infoarbo.static', filename='joyplot.mjs') }}"></script>

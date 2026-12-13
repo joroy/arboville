@@ -1,0 +1,348 @@
+import csv
+import json
+from pathlib import Path
+import shutil
+from subprocess import run
+
+from flask import Flask
+from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
+import pytest
+
+from ckanext.infoarbo.local import creer_app
+from ckanext.infoarbo.apercu import LIGNES_APERCU
+from ckanext.infoarbo.views import creer_routes
+
+
+CAPTURE = f"arbres-publics-20261208T012435569188427Z-{'a' * 64}.csv"
+PROJECT = Path(__file__).resolve().parents[1]
+
+
+@pytest.fixture
+def portail(tmp_path):
+    resultats, donnees, references = (tmp_path / nom for nom in ("result", "data", "references"))
+    for dossier in (resultats, donnees / "snapshots", references):
+        dossier.mkdir(parents=True)
+    return creer_app(resultats, donnees, references).test_client(), resultats, donnees, references
+
+
+def test_accueil_et_catalogue_des_artefacts(portail):
+    client, resultats, donnees, references = portail
+    (resultats / "distribution-dhp.png").write_bytes(b"graphique")
+    (resultats / "suivi-annuel-CDNNDG.png").write_bytes(b"graphique annuel")
+    (resultats / "suivi-mensuel-CDNNDG.png").write_bytes(b"graphique mensuel")
+    (resultats / "suivi-mensuel-PMR.png").write_bytes(b"graphique mensuel")
+    (resultats / "indicateurs-mensuels.csv").write_text("Mois\n2026-12\n", encoding="utf-8")
+    (resultats / "SigleNom-CDNNDG.xlsx").write_bytes(b"classeur")
+    (resultats / "siglenom_with_count-CDNNDG.csv").write_text("Sigle,Count\nAC,19\n", encoding="utf-8")
+    (resultats / "infoarbo.duckdb").write_bytes(b"base")
+    (donnees / "snapshots" / CAPTURE).write_text("Sigle\nAC\n", encoding="utf-8")
+    (donnees / "canopee-2019.zip").write_bytes(b"archive")
+    (donnees / "liste-arrondissements.csv").write_text(
+        '"Nom officiel","Acronyme"\n"Côte-des-Neiges–Notre-Dame-de-Grâce","CDNNDG"\n', encoding="utf-8-sig",
+    )
+    (references / "canopee-2019.csv").write_text("arrondissement,canopee_pct\n", encoding="utf-8")
+    (resultats / "distribution-dhp-brouillon.png").write_bytes(b"brouillon")
+
+    assert client.get("/").location == "/infoarbo/"
+    accueil = client.get("/infoarbo/").get_data(as_text=True)
+    assert "Les arbres publics de Montréal" in accueil
+    assert "/infoarbo/image/distribution-dhp.png" in accueil
+    assert ">Explorer la distribution</a>" in accueil
+    assert "Capture du 2026-12-08 à 01:24:35 UTC" in accueil
+    ordre = [accueil.index(f'id="{slug}"') for slug in ("analyses", "essences", "sources", "suivi")]
+    assert ordre == sorted(ordre)
+    cdnndg = accueil.split('id="arrondissement-CDNNDG">', 1)[1].split("</article>", 1)[0]
+    for texte in ("Côte-des-Neiges–Notre-Dame-de-Grâce", "Classeur SigleNom", "Essences de CDN–NDG et nombre d’arbres",
+                  "Suivi annuel — CDNNDG", "Suivi mensuel — CDNNDG"):
+        assert texte in cdnndg
+    pmr = accueil.split('id="arrondissement-PMR">', 1)[1].split("</article>", 1)[0]
+    assert "<h3>PMR</h3>" in pmr and "Suivi mensuel — PMR" in pmr
+    assert accueil.index('id="suivi"') < accueil.index("Indicateurs mensuels") < accueil.index('id="arrondissement-CDNNDG"')
+    assert 'href="/infoarbo/#arrondissement-CDNNDG"' in client.get("/infoarbo/ressources/SigleNom-CDNNDG.xlsx").get_data(as_text=True)
+    assert client.get("/infoarbo/assets/infoarbo.css").mimetype == "text/css"
+
+    index = client.get("/infoarbo/catalogue.json").json["ressources"]
+    assert {fichier["nom"] for fichier in index} == {
+        "distribution-dhp.png", "suivi-annuel-CDNNDG.png", "suivi-mensuel-CDNNDG.png", "suivi-mensuel-PMR.png",
+        "indicateurs-mensuels.csv", "SigleNom-CDNNDG.xlsx", "siglenom_with_count-CDNNDG.csv", "infoarbo.duckdb", CAPTURE,
+        "liste-arrondissements.csv", "canopee-2019.zip", "canopee-2019.csv",
+    }
+    for fichier in index:
+        assert client.get(fichier["vue"]).status_code == 200
+        reponse = client.get(fichier["telechargement"])
+        assert reponse.status_code == 200
+        assert "attachment;" in reponse.headers["Content-Disposition"]
+        assert reponse.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_gabarit_herite_du_theme_actif():
+    app = Flask(__name__)
+    app.jinja_loader = ChoiceLoader([
+        DictLoader({"page.html": (
+            "<head>{% block styles %}<link href='/theme.css'>{% endblock %}</head>"
+            "<header>Navigation du thème</header>{% block primary_content %}{% endblock %}"
+            "<footer>Pied de page du thème</footer>"
+        )}),
+        FileSystemLoader(PROJECT / "ckanext" / "infoarbo" / "templates"),
+    ])
+    app.register_blueprint(creer_routes(dict, cadre="page.html"))
+    page = app.test_client().get("/infoarbo/").get_data(as_text=True)
+    for texte in ("/theme.css", "/infoarbo/assets/infoarbo.css", "Navigation du thème",
+                   "Les arbres publics de Montréal", "Pied de page du thème"):
+        assert texte in page
+
+
+@pytest.mark.parametrize("acronyme", ["CDNNDG", "PMR"])
+def test_catalogue_publie_les_exports_et_le_pdf_par_arrondissement(portail, acronyme):
+    client, resultats, *_ = portail
+    exports = resultats / "siglenom"
+    exports.mkdir()
+    suffixe = f"-{acronyme}"
+    pdf = f"SigleNom{suffixe}.pdf"
+    fichiers = {
+        f"SigleNom{suffixe}.xlsx": b"classeur",
+        f"siglenom{suffixe}.csv": b"Sigle\nAC\n",
+        f"siglenom_with_count{suffixe}.csv": b"Sigle,count_star()\nAC,1\n",
+        pdf: b"%PDF-1.7",
+    }
+    for nom, contenu in fichiers.items():
+        (exports / nom).write_bytes(contenu)
+    (exports / f"siglenom{suffixe}.pdf").write_bytes(b"non publie")
+    (resultats / "SigleNom-CDNNDG.xlsx").write_bytes(b"ancienne version")
+    (exports / "SigleNom.xlsx").write_bytes(b"ancienne version")
+
+    accueil = client.get("/infoarbo/").get_data(as_text=True)
+    section = accueil.split(f'id="arrondissement-{acronyme}">', 1)[1].split("</article>", 1)[0]
+    assert {fichier["nom"] for fichier in client.get("/infoarbo/catalogue.json").json["ressources"]} == fichiers.keys()
+    for nom, contenu in fichiers.items():
+        assert f'href="/infoarbo/ressources/{nom}"' in section
+        reponse = client.get(f"/infoarbo/telecharger/{nom}")
+        assert reponse.data == contenu
+        assert reponse.headers["Content-Disposition"].startswith("attachment;")
+        if acronyme == "CDNNDG":
+            ancien_nom = nom.replace(suffixe, "")
+            ancien_lien = client.get(f"/infoarbo/telecharger/{ancien_nom}")
+            assert ancien_lien.data == contenu
+            assert f"filename={nom}" in ancien_lien.headers["Content-Disposition"]
+    page_pdf = client.get(f"/infoarbo/ressources/{pdf}").get_data(as_text=True)
+    imprimer = f'class="ia-bouton" href="/infoarbo/pdf/{pdf}">Ouvrir pour imprimer'
+    telecharger = f'class="ia-bouton ia-bouton-secondaire" href="/infoarbo/telecharger/{pdf}">Télécharger le PDF'
+    assert page_pdf.index(imprimer) < page_pdf.index(telecharger)
+    reponse = client.get(f"/infoarbo/pdf/{pdf}")
+    assert reponse.mimetype == "application/pdf"
+    assert reponse.headers["Content-Disposition"].startswith("inline;")
+    assert reponse.data == fichiers[pdf]
+    assert client.get(f"/infoarbo/pdf/SigleNom{suffixe}.xlsx").status_code == 404
+
+
+def test_apercu_csv_borne_et_echappe(portail):
+    client, resultats, *_ = portail
+    chemin = resultats / "statistiques-dhp.csv"
+    with chemin.open("w", encoding="utf-8", newline="") as fichier:
+        ecrivain = csv.writer(fichier)
+        ecrivain.writerow(["Arrondissement", "DHP moyen"])
+        ecrivain.writerow(["<script>texte</script>", 27.5])
+        ecrivain.writerows([f"Ligne {i}", 24] for i in range(1, LIGNES_APERCU))
+        ecrivain.writerow(["Ligne hors aperçu", 25])
+
+    reponse = client.get("/infoarbo/ressources/statistiques-dhp.csv")
+    contenu = reponse.get_data(as_text=True)
+    assert reponse.status_code == 200
+    assert "<th scope=\"col\">Arrondissement</th>" in contenu
+    assert "&lt;script&gt;texte&lt;/script&gt;" in contenu
+    assert "Ligne hors aperçu" not in contenu
+    assert "Lignes 1 à 20 sur 21" in contenu
+    assert '?page=2#apercu-csv">Suivante' in contenu
+    derniere = client.get("/infoarbo/ressources/statistiques-dhp.csv?page=2").get_data(as_text=True)
+    assert "Lignes 21 à 21 sur 21" in derniere
+    assert "Ligne hors aperçu" in derniere
+    assert '?page=1#apercu-csv">Début' in derniere
+    assert 'aria-disabled="true">Suivante' in derniere
+    assert client.get("/infoarbo/telecharger/statistiques-dhp.csv").data == chemin.read_bytes()
+    assert client.get("/infoarbo/image/statistiques-dhp.csv").status_code == 404
+
+
+@pytest.mark.parametrize("nom", ["statistiques-dhp.csv", CAPTURE])
+def test_recherche_dans_toutes_les_pages_et_navigation(portail, nom):
+    client, resultats, donnees, _ = portail
+    dossier = donnees / "snapshots" if nom == CAPTURE else resultats
+    with (dossier / nom).open("w", newline="", encoding="utf-8-sig") as fichier:
+        ecrivain = csv.writer(fichier)
+        ecrivain.writerow(["Nom français", "Arrondissement"])
+        ecrivain.writerows([f"Orme {i:03d}", "Montréal"] for i in range(25))
+        ecrivain.writerows([f"Érable {i:03d}", "Montréal"] for i in range(41))
+        ecrivain.writerow(["Érable à Giguère,\nnom révisé", "Lachine"])
+
+    url = f"/infoarbo/ressources/{nom}"
+    recherche = {"q": "ERABLE montreal"}
+    premiere = client.get(url, query_string=recherche).get_data(as_text=True)
+    assert "Lignes 1 à 20 sur 41" in premiere
+    assert "Érable 000" in premiere and "Orme 000" not in premiere
+    assert '?page=3&amp;q=ERABLE+montreal#apercu-csv">Fin' in premiere
+
+    milieu = client.get(url, query_string={**recherche, "page": 2}).get_data(as_text=True)
+    assert "Lignes 21 à 40 sur 41" in milieu
+    assert "Érable 020" in milieu and "Érable 040" not in milieu
+    assert '?page=1&amp;q=ERABLE+montreal#apercu-csv">Précédente' in milieu
+    assert 'type="hidden" name="q" value="ERABLE montreal"' in milieu
+
+    hors_limite = client.get(url, query_string={**recherche, "page": 500}).get_data(as_text=True)
+    assert "Lignes 41 à 41 sur 41" in hors_limite
+    assert "Érable 040" in hors_limite and "Érable 039" not in hors_limite
+
+    multiligne = client.get(url, query_string={"q": "giguere revise"}).get_data(as_text=True)
+    assert "Lignes 1 à 1 sur 1" in multiligne
+    assert "Érable à Giguère,\nnom révisé" in multiligne
+    aucun = client.get(url, query_string={"q": "inexistant"}).get_data(as_text=True)
+    assert "Aucune ligne ne correspond" in aucun
+    assert "Effacer la recherche" in aucun
+
+
+@pytest.mark.parametrize("page", ["0", "-4", "invalide"])
+def test_numero_de_page_invalide_ramene_au_debut(portail, page):
+    client, resultats, *_ = portail
+    (resultats / "total-fiches.csv").write_text("nb_fiches\n19\n", encoding="utf-8")
+    reponse = client.get("/infoarbo/ressources/total-fiches.csv", query_string={"page": page})
+    assert reponse.status_code == 200
+    assert "Lignes 1 à 1 sur 1" in reponse.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("nom, entete, libelle", [
+    ("total-fiches.csv", "nb_fiches", "Nombre d’arbres"),
+    ("statistiques-dhp.csv", "Fiches avec DHP valide", "Arbres avec DHP valide"),
+])
+def test_apercu_nomme_les_arbres_et_preserve_le_csv(portail, nom, entete, libelle):
+    client, resultats, *_ = portail
+    contenu = f"{entete}\n19\n".encode("utf-8")
+    (resultats / nom).write_bytes(contenu)
+
+    page = client.get(f"/infoarbo/ressources/{nom}").get_data(as_text=True)
+    assert f'<th scope="col">{libelle}</th>' in page
+    assert client.get(f"/infoarbo/telecharger/{nom}").data == contenu
+
+
+def test_image_diffusee_avec_requetes_conditionnelles(portail):
+    client, resultats, *_ = portail
+    (resultats / "distribution-dhp.png").write_bytes(b"123456")
+    url = "/infoarbo/image/distribution-dhp.png"
+    reponse = client.get(url)
+    assert reponse.mimetype == "image/png"
+    assert reponse.data == b"123456"
+    assert reponse.headers["Content-Disposition"].startswith("inline;")
+    assert client.get(url, headers={"If-None-Match": reponse.headers["ETag"]}).status_code == 304
+    partielle = client.get(url, headers={"Range": "bytes=0-2"})
+    assert partielle.status_code == 206
+    assert partielle.data == b"123"
+
+
+def test_joyplot_interactif_avec_un_graphique_de_reference(portail):
+    client, resultats, *_ = portail
+    (resultats / "distribution-dhp.png").write_bytes(b"graphique")
+    url = "/infoarbo/ressources/distribution-dhp.png"
+    reference = client.get(url).get_data(as_text=True)
+    assert "data-joyplot" not in reference
+
+    (resultats / "distribution-dhp.json").write_text("{}", encoding="utf-8")
+    page = client.get(url).get_data(as_text=True)
+    assert 'data-joyplot="/infoarbo/telecharger/distribution-dhp.json"' in page
+    assert "DHP minimal (cm)" in page
+    assert 'id="joyplot-minimum" type="number" min="0" step="any" value="0"' in page
+    assert "DHP maximal (cm)" in page and "Tous les déciles" in page
+    assert "Arbres retenus" in page
+    assert "/infoarbo/image/distribution-dhp.png" in page
+    assert client.get("/infoarbo/telecharger/distribution-dhp.json").json == {}
+    for module in ("joyplot.mjs", "joyplot-modele.mjs"):
+        reponse = client.get(f"/infoarbo/assets/{module}")
+        assert reponse.status_code == 200
+        assert reponse.mimetype in {"text/javascript", "application/javascript"}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node.js requis pour tester le calcul JavaScript")
+@pytest.mark.parametrize("minimum, maximum, retenues, moyenne, grands, mediane", [
+    (0, 5, 0, None, None, None),
+    (0, 60, 4, 26.25, 25, 17.5),
+    (0, 231, 8, 495 / 7, 62.5, 70),
+    (25, 80, 4, 61.25, 75, 70),
+    (25.5, 80, 3, 220 / 3, 100, 80),
+    (10.5, 24.5, 0, None, None, None),
+    (230.5, 231, 1, None, 100, 231),
+])
+def test_calcule_deciles_sur_mesures_brutes_et_filtrees(minimum, maximum, retenues, moyenne, grands, mediane):
+    module = PROJECT / "ckanext" / "infoarbo" / "assets" / "joyplot-modele.mjs"
+    script = """
+        const { calculerProfil } = await import(process.argv[1]);
+        const arrondissement = { nom: "CDN", canopee: 26.1, ecartees: 2,
+            mesures: [[10, 2], [25, 1], [60, 1], [80, 2], [230, 1], [231, 1]] };
+        const [minimum, maximum] = process.argv.slice(2).map(Number);
+        const grille = [minimum, (minimum + maximum) / 2, maximum];
+        const calculer = (lissage) => calculerProfil(arrondissement, minimum, maximum, lissage, grille);
+        console.log(JSON.stringify([calculer(5), calculer(8)]));
+    """
+    resultat = run(["node", "--input-type=module", "-e", script, module.as_uri(), str(minimum), str(maximum)],
+                   capture_output=True, text=True, timeout=10, check=True)
+    profil, lisse = json.loads(resultat.stdout)
+    assert profil["retenues"] == retenues
+    assert profil["ecartees"] == 10 - retenues
+    assert profil["moyenne"] == (pytest.approx(moyenne) if moyenne is not None else None)
+    assert profil["grandsDhp"] == grands
+    assert profil["deciles"][4] == mediane
+    assert profil["deciles"] == lisse["deciles"]
+    if maximum == 60:
+        assert profil["deciles"] == pytest.approx([10, 10, 10, 13, 17.5, 22, 28.5, 39, 49.5])
+    if retenues:
+        assert profil["densite"] != lisse["densite"]
+    else:
+        assert profil["deciles"] == [None] * 9
+        assert profil["densite"] == [0] * 3
+
+
+@pytest.mark.parametrize("nom", ["../.env", "%2e%2e%2fREADME.md", "non-publie.csv", "SigleNom.xlsx"])
+def test_refuse_les_fichiers_hors_catalogue_ou_absents(portail, nom):
+    client, resultats, *_ = portail
+    (resultats / "non-publie.csv").write_text("privé", encoding="utf-8")
+    assert client.get(f"/infoarbo/telecharger/{nom}").status_code == 404
+
+
+def test_ignore_les_liens_symboliques_et_supporte_un_site_vide(portail, tmp_path):
+    client, resultats, donnees, _ = portail
+    prive = tmp_path / "prive.csv"
+    prive.write_text("privé", encoding="utf-8")
+    (resultats / "statistiques-dhp.csv").symlink_to(prive)
+    (donnees / "snapshots").rmdir()
+    (donnees / "snapshots").symlink_to(tmp_path, target_is_directory=True)
+    (tmp_path / CAPTURE).write_text("privé", encoding="utf-8")
+
+    assert "Aucune ressource publiée" in client.get("/infoarbo/").get_data(as_text=True)
+    assert client.get("/infoarbo/catalogue.json").json == {"ressources": []}
+    assert client.get("/infoarbo/telecharger/statistiques-dhp.csv").status_code == 404
+    assert client.get(f"/infoarbo/telecharger/{CAPTURE}").status_code == 404
+
+
+def test_export_statistiques_csv_reutilise_les_indicateurs(tmp_path, monkeypatch):
+    fichier = tmp_path / "arbres.csv"
+    fichier.write_text(
+        "ARROND,ARROND_NOM,Sigle,Essence_latin,Essence_fr,DHP\n"
+        "24,Lachine,AC,Acer,Érable,30\n"
+        "24,Lachine,AC,Acer,Érable,90\n"
+        "24,Lachine,AC,Acer,Érable,240\n"
+        "24,Lachine,AC,Acer,Érable,0\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("INFOARBO_PUBLICATION_DEST", str(tmp_path))
+    monkeypatch.setenv("INFOARBO_STAT_CSV", str(fichier))
+    monkeypatch.setenv("DUCKDB_AGENT_MODE", "0")
+    resultat = run(["duckdb", "-batch", "-bail", "-f", "publication.sql"], cwd=PROJECT,
+                   capture_output=True, text=True, timeout=15)
+    assert resultat.returncode == 0, resultat.stderr
+
+    def lire(nom):
+        with (tmp_path / nom).open(encoding="utf-8", newline="") as source:
+            return list(csv.reader(source))
+
+    assert lire("statistiques-dhp.csv")[1] == ["Lachine", "3", "60.0", "90.0", "66.7"]
+    assert lire("dhp-et-canopee-2019.csv")[1] == ["Lachine", "13.1", "60.0", "66.7"]
+    assert lire("couverture-canopee.csv")[1] == ["1 / 19"]
+    assert lire("fiches-par-arrondissement.csv")[1] == ["24", "Lachine", "4"]
+    assert lire("total-fiches.csv")[1] == ["4"]
+    assert lire("essences.csv")[1] == ["24", "Lachine", "AC", "Acer", "Érable", "4"]
+    assert "DHP" in {ligne[0] for ligne in lire("champs.csv")[1:]}

@@ -26,8 +26,8 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 ### Indicateurs et visualisations
 
-* **Évolution du nombre d’arbres recensés** — Compter les fiches d’arbres par arrondissement dans le dernier relevé arboricole capturé chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture. La même règle pourra servir pour une vue hebdomadaire.
-* **Bilan annuel** — Comparer le nombre de fiches d’arbres de la dernière capture de chaque année civile à celui de la dernière capture de l’année précédente. Afficher les deux dates et laisser l’écart vide si une année manque.
+* **Évolution du nombre d’arbres recensés** — Compter les arbres par arrondissement dans le dernier relevé arboricole capturé chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture. La même règle pourra servir pour une vue hebdomadaire.
+* **Bilan annuel** — Comparer le nombre d’arbres recensés à la dernière capture de chaque année civile et à celle de l’année précédente. Afficher les deux dates et laisser l’écart vide si une année manque.
 * **Joyplot du DHP** — Comparer la distribution des diamètres à hauteur de poitrine par arrondissement pour une capture donnée. Utiliser des classes communes de 5 cm, borne supérieure exclue. Exclure les valeurs manquantes, non positives ou non finies et afficher le nombre de mesures retenues et écartées.
 
 ## Utilisation
@@ -40,15 +40,15 @@ Sur Ubuntu, avec `just` installé, lance cette commande depuis `infoarbo/`.
 just deps
 ```
 
-La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv` et `csvkit`, qui fournit `csvcut`. Il installe Matplotlib, NumPy, openpyxl et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
+La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer les paquets système manquants, dont `wget`, `python3-venv`, `csvkit` pour `csvcut` et `libreoffice-calc` pour les PDF. Il installe Matplotlib, NumPy, openpyxl, Flask et pytest dans `venv/`. Si `duckdb` est absent du `PATH`, il installe le client `duckdb-cli` dans le même environnement. Il crée aussi `data/` et `result/`.
 
 Les recettes trouvent automatiquement les exécutables de `venv/bin/`. APT demande des droits administrateur si des paquets système manquent. `just deps` peut être relancée. `just all` l’exécute avant la synchronisation et l’export des essences.
 
 ### Backend
 * `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv`, `canopee-2019.zip` et `liste-arrondissements.csv`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
-* `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une fiche et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
+* `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une ligne de données et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
 * Pour rejouer une capture, utilise le même horodatage UTC à chaque tentative, par exemple `just snapshot 20261207T120000000000000Z` (date, heure et neuf chiffres de fraction de seconde). Si l’archive existe déjà, la recette vérifie son empreinte et son contenu puis renvoie son chemin. La recette utilise `flock` pour éviter les doublons quand deux tentatives se chevauchent. Sans horodatage explicite, chaque exécution crée une nouvelle observation.
-* `just ingest` vérifie le SHA-256 de chaque archive et importe les captures dans `data/infoarbo.duckdb`. Chaque capture et ses fiches sont enregistrées dans une même transaction. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
+* `just ingest` vérifie le SHA-256 de chaque archive et importe les captures dans `data/infoarbo.duckdb`. Chaque capture et ses données sont enregistrées dans une même transaction. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
 * Les vues `effectifs_mensuels`, `bilan_annuel` et `distributions_dhp` fournissent les données à tracer. Dans la distribution, une ligne sans bornes indique un arrondissement sans mesure retenue. Les totaux de mesures retenues et écartées sont répétés pour chaque classe d’un même arrondissement et d’une même capture.
 
 ```sh
@@ -59,21 +59,22 @@ PATH="$PATH:$PWD/venv/bin" duckdb data/infoarbo.duckdb -c "SELECT * FROM effecti
 
 Depuis `infoarbo/`, lance `just basic_stat` pour analyser `data/arbres-publics.csv`. Tu peux aussi passer le chemin d’un autre CSV ou d’une capture à `just basic_stat fichier.csv` pour reproduire une analyse sur la même version du relevé.
 
-Le premier tableau classe les arrondissements par DHP moyen décroissant. Il indique le nombre de fiches avec une mesure valide, la moyenne, la médiane et la proportion de mesures d’au moins 60 cm. Le calcul retient les DHP positifs et finis associés à un nom d’arrondissement renseigné. Chaque ligne admissible compte pour une fiche.
+Le premier tableau classe les arrondissements par DHP moyen décroissant. Il indique le nombre d’arbres dont le DHP est valide, la moyenne, la médiane et la proportion de mesures d’au moins 60 cm. Le calcul retient les DHP positifs et finis associés à un nom d’arrondissement renseigné. Chaque ligne admissible compte pour un arbre recensé.
 
-Les DHP strictement supérieurs à 230 cm sont considérés comme aberrants pour le calcul des moyennes. Les fiches correspondantes sont conservées et contribuent aux autres indicateurs.
+Les DHP strictement supérieurs à 230 cm sont considérés comme aberrants pour le calcul des moyennes. Les arbres concernés contribuent aux autres indicateurs.
 
 Le deuxième tableau rapproche ces mesures des indices de canopée 2019 par arrondissement et indique la couverture du rapprochement. Il lit les 19 valeurs publiées au tableau 1 du rapport *Scénarisation de la plantation de 500 000 nouveaux arbres sur le territoire de la Ville de Montréal*, page imprimée 6, transcrites dans `references/canopee-2019.csv`. Le GeoJSON téléchargé par `just sync` fournit les géométries de la canopée pour les analyses spatiales. Les noms sont rapprochés après normalisation des accents, de la casse et de la ponctuation. L’indice couvre la canopée des arbres publics et privés, tandis que le DHP décrit les arbres publics recensés dans le CSV choisi. [Tableau 1 du rapport](https://aapq.org/wp-content/uploads/2023/05/Scenarisation-de-la-plantation-de-500-000-nouveaux-arbres-sur-le-territoire-de-la-Ville-de-Montreal.pdf#page=14) · [Données géoréférencées de la CMM](https://observatoire.cmm.qc.ca/produits/donnees-georeferencees/#indice-canopee-metropolitain)
 
-### Répertoire des essences de Côte-des-Neiges–Notre-Dame-de-Grâce
+### Répertoires des essences par arrondissement
 
-Depuis `infoarbo/`, lance `just sync`, puis `just siglenom-cdn`. La recette lit `data/arbres-publics.csv` et produit trois fichiers dans `result/`.
+Depuis `infoarbo/`, lance `just sync`, puis `just siglenom`. La recette rapproche les noms du relevé `data/arbres-publics.csv` de ceux du référentiel `data/liste-arrondissements.csv`. Elle produit quatre fichiers par arrondissement couvert dans `result/siglenom/`. Les noms portent tous l’acronyme municipal, par exemple `SigleNom-PMR.xlsx` pour Le Plateau-Mont-Royal et `SigleNom-CDNNDG.xlsx` pour Côte-des-Neiges–Notre-Dame-de-Grâce.
 
-- `siglenom.csv` contient le sigle, le nom latin et le nom français de chaque entrée.
-- `siglenom_with_count.csv` ajoute le nombre de fiches d’arbres par entrée et les classe du plus fréquent au moins fréquent.
-- `SigleNom.xlsx` regroupe la liste complète dans l’onglet `siglenom` et la version imprimable dans `siglenomprint`. Comme dans le modèle, la version imprimable retient jusqu’à 174 entrées parmi les plus fréquentes, réparties dans trois blocs de 58 au maximum, du plus fréquent à gauche au moins fréquent à droite. Chaque bloc est ensuite trié par nom latin. `just siglenom-cdn 70` augmente la limite à 70 entrées par bloc.
+- `siglenom-<acronyme>.csv` contient le sigle, le nom latin et le nom français de chaque entrée.
+- `siglenom_with_count-<acronyme>.csv` indique le nombre d’arbres par essence et classe les essences de la plus fréquente à la moins fréquente.
+- `SigleNom-<acronyme>.xlsx` regroupe la liste complète dans l’onglet `siglenom` et la version imprimable dans `siglenomprint`. La version imprimable retient jusqu’à 174 entrées parmi les plus fréquentes, réparties dans trois blocs de 58 au maximum, du plus fréquent à gauche au moins fréquent à droite. Chaque bloc est ensuite trié par nom latin. `just siglenom 70` augmente la limite à 70 entrées par bloc.
+- `SigleNom-<acronyme>.pdf` contient uniquement l’onglet `siglenomprint`, exporté avec LibreOffice Calc sur une page A4 en paysage.
 
-Pour joindre le classeur déjà généré à un courriel, configure `INFOARBO_SMTP_HOST` et `INFOARBO_SMTP_FROM` dans l’environnement. Si le serveur demande une connexion authentifiée, renseigne aussi `INFOARBO_SMTP_USER` et `INFOARBO_SMTP_PASSWORD`. Le port par défaut est 587 avec STARTTLS. `INFOARBO_SMTP_PORT=465` sélectionne TLS dès l’ouverture de la connexion.
+Pour envoyer le classeur de CDN–NDG, lance `just siglenom-cdn` afin de produire `result/SigleNom-CDNNDG.xlsx`, puis configure `INFOARBO_SMTP_HOST` et `INFOARBO_SMTP_FROM` dans l’environnement. Si le serveur demande une connexion authentifiée, renseigne aussi `INFOARBO_SMTP_USER` et `INFOARBO_SMTP_PASSWORD`. Le port par défaut est 587 avec STARTTLS. `INFOARBO_SMTP_PORT=465` sélectionne TLS dès l’ouverture de la connexion.
 
 ```sh
 just send-siglenom destinataire@example.net
@@ -92,24 +93,70 @@ just suivi-graphique CDNNDG              # Trace le suivi mensuel de Côte-des-N
 just suivi-graphique CDNNDG annuel       # Trace son suivi annuel
 ```
 
-`just suivi` exporte les vues `indicateurs_mensuels` et `indicateurs_annuels` dans `result/indicateurs-mensuels.csv` et `result/indicateurs-annuels.csv`. Elles contiennent, par arrondissement, le nombre de fiches d’arbres, le nombre de DHP retenus, la moyenne, la médiane et la part des DHP d’au moins 60 cm. Les règles de validation du DHP et le seuil de 230 cm pour la moyenne sont les mêmes que dans `basic_stat`. Les séries utilisent le code du relevé pour suivre un arrondissement même si son libellé change.
+`just suivi` exporte les vues `indicateurs_mensuels` et `indicateurs_annuels` dans `result/indicateurs-mensuels.csv` et `result/indicateurs-annuels.csv`. Elles contiennent, par arrondissement, le nombre d’arbres recensés, le nombre de DHP retenus, la moyenne, la médiane et la part des DHP d’au moins 60 cm. Les règles de validation du DHP et le seuil de 230 cm pour la moyenne sont les mêmes que dans `basic_stat`. Les séries utilisent le code du relevé pour suivre un arrondissement même si son libellé change.
 
 La colonne `acronyme` des exports reprend le champ `Acronyme` de `data/liste-arrondissements.csv`. Le rapprochement se fait par nom après normalisation des accents, de la casse et de la ponctuation. L’acronyme reste vide si le nom ne correspond pas au référentiel. `just suivi-graphique` accepte les acronymes en majuscules ou en minuscules et utilise les majuscules dans les noms de fichiers, par exemple `result/suivi-mensuel-CDNNDG.png`. [Référentiel municipal des arrondissements](https://donnees.montreal.ca/dataset/arros-liste)
 
-Les mois sans capture et les arrondissements absents d’une capture ont des valeurs vides. Le graphique laisse une interruption à ces endroits. Le bilan annuel présente l’état à la dernière capture de l’année civile, avec son mois de référence et le nombre de mois où l’arrondissement figure dans le relevé (`mois_observes`). L’année en cours et les années peu couvertes restent visibles. Les variations du nombre de fiches peuvent aussi refléter des changements de couverture ou des corrections du relevé.
+Les mois sans capture et les arrondissements absents d’une capture ont des valeurs vides. Le graphique laisse une interruption à ces endroits. Le bilan annuel présente l’état à la dernière capture de l’année civile, avec son mois de référence et le nombre de mois où l’arrondissement figure dans le relevé (`mois_observes`). L’année en cours et les années peu couvertes restent visibles. Les variations du nombre d’arbres recensés peuvent aussi refléter des changements de couverture ou des corrections du relevé.
 
 La canopée de 2019 reste disponible comme référence dans `basic_stat` et le joyplot. Une série de canopée demande des mesures à plusieurs dates.
 
-### Frontend
-* L’interface prévue pourra lire des exports CSV ou JSON issus des requêtes DuckDB pour tracer les graphiques.
+### Catalogue web et intégration CKAN
+
+Depuis `infoarbo/`, prépare les dépendances et les données, puis publie les résultats.
+
+```sh
+just deps
+just sync
+just snapshot
+just publier
+just site
+```
+
+Si tu as déjà une capture dans `data/snapshots/`, `just publier` peut partir de cette archive. Cette recette ingère les captures dans une base de publication, prépare le joyplot et le graphique des arbres recensés, exporte les statistiques et génère les suivis mensuels et annuels pour tous les arrondissements couverts. Elle publie aussi les deux CSV, le classeur et le PDF du répertoire de chaque arrondissement, les comptages et le schéma du relevé. Les nouvelles versions sont préparées dans un dossier temporaire avant leur mise en place dans `result/publication/`. Les répertoires et les statistiques de `basic_stat` sont calculés à partir du CSV synchronisé. Les graphiques de la dernière capture sont calculés à partir des archives importées.
+
+L’aperçu Flask est disponible sur `http://127.0.0.1:5000/infoarbo/`. Pour utiliser un autre port, lance par exemple `just site 8080`. Il affiche le joyplot, des aperçus des tableaux et les liens vers les graphiques, le classeur Excel, les fichiers municipaux, les captures horodatées et la base DuckDB. Les mêmes routes sont disponibles dans CKAN.
+
+Au bas du catalogue, chaque arrondissement rassemble ses graphiques de suivi mensuel et annuel et ses fichiers d’essences, lorsqu’ils sont publiés.
+
+Les aperçus des CSV affichent 20 lignes par page. La recherche parcourt toutes les colonnes et toutes les lignes du fichier. Elle ignore les accents et la casse, et conserve le filtre lors des déplacements ou d’un accès direct à un numéro de page.
+
+Dans **Explorer la distribution**, règle les DHP minimal et maximal et le lissage gaussien avec les curseurs ou les champs numériques. Les bornes, fixées au départ à 0 et 150 cm, sont inclusives. Elles déterminent les arbres qui contribuent aux courbes, à la part des DHP d’au moins 60 cm et aux déciles. La moyenne conserve en plus sa limite de 230 cm. Le lissage agit sur les courbes à partir des classes de 5 cm. Les déciles D1 à D9 sont calculés sur les diamètres mesurés, avec interpolation entre deux valeurs si nécessaire. Sélectionne un décile sur le graphique ou ouvre le tableau sous le graphique pour lire toutes les valeurs en centimètres. L’indice de canopée reste celui de 2019.
+
+| Route | Résultat |
+|---|---|
+| `/infoarbo/` | Page du catalogue et joyplot |
+| `/infoarbo/ressources/<nom>` | Page de la ressource et aperçu si le format le permet |
+| `/infoarbo/telecharger/<nom>` | Fichier à télécharger |
+| `/infoarbo/image/<nom>` | Graphique PNG intégré |
+| `/infoarbo/pdf/<nom>` | PDF imprimable dans le navigateur |
+| `/infoarbo/catalogue.json` | Index des ressources disponibles et de leurs URL |
+
+Pour intégrer le catalogue à une instance CKAN 2.11, installe `ckanext-infoarbo` depuis ce dossier dans l’environnement Python qui exécute CKAN.
+
+```sh
+python -m pip install /chemin/vers/arboville/infoarbo
+```
+
+Ajoute `infoarbo` à la liste `ckan.plugins` du fichier `ckan.ini`, en gardant les plugins déjà activés, puis configure les trois répertoires lisibles par le processus CKAN.
+
+```ini
+ckanext.infoarbo.result_dir = /chemin/vers/arboville/infoarbo/result/publication
+ckanext.infoarbo.data_dir = /chemin/vers/arboville/infoarbo/data
+ckanext.infoarbo.reference_dir = /chemin/vers/arboville/infoarbo/references
+```
+
+Redémarre CKAN et ouvre `/infoarbo/`. Les pages héritent de `page.html` du thème actif. Avec le plugin `montreal-theme` installé et activé, elles reprennent donc l’en-tête, la navigation et le pied de page du portail montréalais. Les feuilles de style d’InfoArbo s’appliquent à son catalogue. [Gabarits CKAN](https://docs.ckan.org/en/2.11/theming/templates.html) · [Extension du thème montréalais](https://github.com/keitaroinc/ckanext-montreal-theme)
+
+Les téléchargements sont publics sur les routes du catalogue. Ils sont limités aux résultats reconnus, aux trois sources municipales, à la référence de canopée et aux CSV horodatés dont le nom suit la convention de `just snapshot`. Les routes affichent les fichiers disponibles au moment de la requête. Pour vérifier une instance installée après publication, lance `just test-ckan https://ton-portail.example/`.
 
 ### Graphiques statiques
 
 Depuis `infoarbo/`, après `just deps`, lance `just ingest`, puis `just graphiques`. La recette `just pre-graphiques` installe uniquement les bibliothèques Python nécessaires aux graphiques si DuckDB et Python avec `venv` sont déjà disponibles.
 
-La recette produit deux PNG pour la dernière capture du relevé arboricole. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
+La recette produit deux PNG pour la dernière capture du relevé arboricole et `result/distribution-dhp.json`, qui contient le nombre d’arbres pour chaque valeur de DHP utilisée par le joyplot interactif. Les graphiques indiquent la date et l’heure de capture dans le fuseau de Montréal.
 
-* **Arbres recensés par arrondissement** — `result/arbres-recenses-par-arrondissement.png` affiche le « Nombre de fiches d’arbres ». Chaque ligne du CSV compte pour une fiche, même si son identifiant apparaît plusieurs fois.
+* **Arbres recensés par arrondissement** — `result/arbres-recenses-par-arrondissement.png` affiche le « Nombre d’arbres recensés ». Chaque ligne du CSV compte pour un arbre recensé, même si son identifiant apparaît plusieurs fois.
 * **Distribution du DHP par arrondissement** — `result/distribution-dhp.png` superpose des courbes lissées à partir des classes de 5 cm de DuckDB. Le dégradé représente le diamètre en centimètres, du vert pour les petits DHP au mauve pour les grands, selon la barre de couleur commune à tous les arrondissements. Un losange blanc situe le DHP moyen calculé sur les mesures positives et finies jusqu’à 230 cm inclus. Les arrondissements sont classés de haut en bas par DHP moyen décroissant, avec les moyennes indisponibles au bas du graphique. Le nombre de mesures retenues et écartées est affiché pour chacun. Les mesures à partir de 150 cm sont hors cadre, contribuent à la densité et sont dénombrées sous le graphique. Deux colonnes reprennent les indicateurs de `just basic_stat` pour chaque arrondissement, soit la part des mesures d’au moins 60 cm dans la dernière capture et l’indice de canopée de 2019. Un tiret indique une valeur indisponible.
 
 Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LISSAGE_DHP=8 graphiques` pour adoucir les pics ou `just LISSAGE_DHP=3 graphiques` pour mieux les distinguer.

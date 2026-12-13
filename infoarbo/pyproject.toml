@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ckanext-infoarbo"
+version = "0.1.0"
+description = "Catalogue CKAN des données et analyses arboricoles d’InfoArbo"
+requires-python = ">=3.10"
+dependencies = ["Flask>=2.2,<4"]
+
+[project.entry-points."ckan.plugins"]
+infoarbo = "ckanext.infoarbo.plugin:InfoArboPlugin"
+
+[tool.setuptools.packages.find]
+include = ["ckanext.infoarbo*"]
+
+[tool.setuptools.package-data]
+"ckanext.infoarbo" = ["templates/infoarbo/*.html", "assets/*.css", "assets/*.mjs"]

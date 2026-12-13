@@ -1,0 +1,453 @@
+.ia,
+.ia-local {
+    --ia-rouge: #a71930;
+    --ia-encre: #242225;
+    --ia-neutre: #565257;
+    --ia-bordure: #ded8d9;
+    --ia-fond: #faf7f6;
+    color: var(--ia-encre);
+}
+
+.ia-local {
+    margin: 0;
+    background: #fff;
+    font-family: system-ui, sans-serif;
+    line-height: 1.55;
+}
+
+.ia *,
+.ia-local header * {
+    box-sizing: border-box;
+}
+
+.ia a,
+.ia-local a {
+    color: var(--ia-rouge);
+    text-underline-offset: 0.2em;
+}
+
+.ia a:focus-visible,
+.ia-local a:focus-visible,
+.ia-controles-csv :is(button, input):focus-visible,
+.ia-table:focus-visible {
+    outline: 2px solid var(--ia-encre);
+    outline-offset: 4px;
+}
+
+.ia-largeur {
+    width: min(100% - 3rem, 72rem);
+    margin-inline: auto;
+}
+
+.ia-entete {
+    border-top: 5px solid var(--ia-rouge);
+    border-bottom: 1px solid var(--ia-bordure);
+}
+
+.ia-entete .ia-largeur,
+.ia-pied,
+.ia-vedette-entete {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+}
+
+.ia-entete .ia-largeur {
+    min-height: 4rem;
+}
+
+.ia .ia-bouton,
+.ia-local .ia-marque {
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.ia-local .ia-marque {
+    color: var(--ia-encre);
+    font-size: 1.25rem;
+}
+
+.ia-saut {
+    position: absolute;
+    z-index: 1;
+    top: 0.5rem;
+    left: 0.5rem;
+    background: #fff;
+    padding: 0.5rem;
+    transform: translateY(-200%);
+}
+
+.ia-saut:focus {
+    transform: none;
+}
+
+.ia-intro {
+    padding-block: clamp(2rem, 5vw, 3.75rem);
+    background: var(--ia-fond);
+    border-bottom: 1px solid var(--ia-bordure);
+}
+
+.ia .ia-sujet {
+    margin: 0 0 0.75rem;
+    font-weight: 650;
+    color: var(--ia-rouge);
+}
+
+.ia h1 {
+    margin: 0 0 0.75rem;
+    font-size: clamp(2rem, 4vw, 3.25rem);
+    line-height: 1.12;
+    letter-spacing: -0.035em;
+}
+
+.ia h2 {
+    margin: 0 0 0.6rem;
+    font-size: clamp(1.25rem, 2vw, 1.65rem);
+    line-height: 1.25;
+}
+
+.ia .ia-chapeau {
+    max-width: 58ch;
+    color: var(--ia-neutre);
+    font-size: 1.1rem;
+    margin-block: 0 1.4rem;
+}
+
+.ia-raccourcis {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+
+.ia-raccourcis a {
+    display: inline-block;
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--ia-bordure);
+    background: #fff;
+    border-radius: 0.25rem;
+    font-weight: 600;
+}
+
+.ia-contenu {
+    padding-block: 2rem;
+}
+
+.ia-vedette {
+    border: 1px solid var(--ia-bordure);
+    background: #fff;
+    border-radius: 0.5rem;
+    overflow: hidden;
+    margin-bottom: 2rem;
+}
+
+.ia-vedette-entete {
+    padding: 1.2rem 1.4rem;
+    border-bottom: 1px solid var(--ia-bordure);
+}
+
+.ia-vedette p {
+    margin: 0;
+    color: var(--ia-neutre);
+}
+
+.ia a.ia-bouton {
+    display: inline-block;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.25rem;
+    color: #fff;
+    background: var(--ia-rouge);
+}
+
+.ia a.ia-bouton:hover {
+    background: #811326;
+    text-decoration: underline;
+}
+
+.ia a.ia-bouton-secondaire {
+    color: var(--ia-rouge);
+    background: #fff;
+    box-shadow: inset 0 0 0 1px var(--ia-rouge);
+}
+
+.ia a.ia-bouton-secondaire:hover {
+    background: var(--ia-fond);
+}
+
+.ia-image-lien {
+    display: block;
+    padding: 0.8rem;
+}
+
+.ia-image {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.ia-rubriques {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1.15rem;
+    align-items: start;
+}
+
+.ia-rubrique {
+    padding: 1.2rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.5rem;
+}
+
+.ia-rubrique#suivi {
+    grid-column: 1 / -1;
+}
+
+.ia-arrondissements {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: 0.9rem;
+    margin-top: 1rem;
+    align-items: start;
+}
+
+.ia-arrondissement {
+    padding: 0.9rem;
+    background: var(--ia-fond);
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.5rem;
+}
+
+.ia-arrondissement h3 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.ia .ia-liste {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.ia-liste li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    align-items: baseline;
+    padding-block: 0.65rem;
+    border-bottom: 1px solid var(--ia-bordure);
+}
+
+.ia-liste li:last-child {
+    border-bottom: 0;
+}
+
+.ia-format {
+    color: var(--ia-neutre);
+    font-size: 0.78em;
+    font-weight: 650;
+}
+
+.ia-pied {
+    border-top: 1px solid var(--ia-bordure);
+    margin-top: 2rem;
+    padding-top: 1rem;
+    color: var(--ia-neutre);
+}
+
+.ia-pied p {
+    margin: 0;
+}
+
+.ia-detail-entete {
+    margin-bottom: 1.5rem;
+}
+
+.ia-actions-pdf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.ia-recherche > label {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-weight: 600;
+}
+
+.ia-controles-csv {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0;
+}
+
+.ia-controles-csv :is(input, button),
+.ia-pagination > :is(a, span) {
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+    background: #fff;
+    color: var(--ia-encre);
+    font: inherit;
+}
+
+.ia-recherche input {
+    width: min(100%, 22rem);
+}
+
+.ia-controles-csv button {
+    cursor: pointer;
+}
+
+.ia-controles-csv button.ia-bouton {
+    border-color: var(--ia-rouge);
+    background: var(--ia-rouge);
+    color: #fff;
+    font-weight: 700;
+}
+
+.ia-compte-csv {
+    margin: 1rem 0 0.6rem;
+    color: var(--ia-neutre);
+}
+
+.ia-pagination {
+    margin-bottom: 0.8rem;
+}
+
+.ia-pagination input[type="number"] {
+    width: 5.25rem;
+}
+
+.ia-pagination > a {
+    color: var(--ia-rouge);
+}
+
+.ia-pagination > [aria-disabled="true"] {
+    background: var(--ia-fond);
+    color: var(--ia-neutre);
+}
+
+.ia-table {
+    overflow: auto;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.5rem;
+}
+
+.ia-table table {
+    border-collapse: collapse;
+    width: 100%;
+}
+
+.ia-table caption,
+.ia-table th,
+.ia-table td {
+    padding: 0.65rem 0.85rem;
+    text-align: left;
+    color: var(--ia-encre);
+}
+
+.ia-table th {
+    background: var(--ia-fond);
+}
+
+.ia-table td {
+    border-top: 1px solid var(--ia-bordure);
+}
+
+.ia-joyplot-controles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 1rem;
+    padding: 1rem;
+    background: var(--ia-fond);
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.5rem;
+}
+
+.ia-joyplot-parametre {
+    flex: 1 1 12rem;
+    min-width: 0;
+}
+
+.ia-joyplot-parametre > label {
+    display: block;
+    margin-bottom: 0.4rem;
+    font-weight: 650;
+}
+
+.ia-joyplot-reglage {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+}
+
+.ia-joyplot-reglage input[type="range"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--ia-rouge);
+}
+
+.ia-joyplot-controles :is(input[type="number"], select, button) {
+    padding: 0.45rem 0.55rem;
+    background: #fff;
+    color: var(--ia-encre);
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+    font: inherit;
+}
+
+.ia-joyplot-controles input[type="number"] {
+    width: 5.25rem;
+}
+
+.ia-joyplot-controles select {
+    width: 100%;
+}
+
+.ia-joyplot-controles button,
+.ia-joyplot summary {
+    cursor: pointer;
+}
+
+.ia-joyplot-controles :is(input, select, button):focus-visible,
+.ia-joyplot-graphe:focus-visible,
+.ia-joyplot summary:focus-visible {
+    outline: 2px solid var(--ia-encre);
+    outline-offset: 4px;
+}
+
+.ia-joyplot-graphe {
+    overflow-x: auto;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.5rem;
+}
+
+.ia-joyplot-graphe canvas {
+    display: block;
+}
+
+.ia-joyplot-reference[hidden] {
+    display: none;
+}
+
+.ia-joyplot-legende,
+.ia-joyplot-note,
+.ia-joyplot-statut {
+    margin-block: 0.8rem;
+    color: var(--ia-neutre);
+}
+
+.ia-joyplot details .ia-table {
+    margin-top: 0.6rem;
+}
+
+@media (max-width: 540px) {
+    .ia-largeur {
+        width: calc(100% - 1.5rem);
+    }
+}

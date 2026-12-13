@@ -1,0 +1,83 @@
+{% extends "infoarbo/page.html" %}
+
+{% macro lien_page(numero, libelle, actif) %}
+    {% if actif %}
+    <a href="{{ lien('infoarbo.consulter', nom=fichier.nom, page=numero, q=recherche or none) }}#apercu-csv">{{ libelle }}</a>
+    {% else %}
+    <span aria-disabled="true">{{ libelle }}</span>
+    {% endif %}
+{% endmacro %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail">
+    {% set ancre = 'arrondissement-' ~ fichier.acronyme if fichier.acronyme else fichier.section %}
+    <p><a href="{{ lien('infoarbo.accueil') }}#{{ ancre }}">Retour au catalogue</a></p>
+    <header class="ia-detail-entete">
+        <h1>{{ fichier.titre }}</h1>
+        {% if fichier.description %}<p>{{ fichier.description }}</p>{% endif %}
+        {% if fichier.format == 'pdf' %}
+        <div class="ia-actions-pdf">
+            <a class="ia-bouton" href="{{ lien('infoarbo.pdf', nom=fichier.nom) }}">Ouvrir pour imprimer</a>
+            <a class="ia-bouton ia-bouton-secondaire" href="{{ lien('infoarbo.telecharger', nom=fichier.nom) }}">Télécharger le PDF</a>
+        </div>
+        {% else %}
+        <a class="ia-bouton" href="{{ lien('infoarbo.telecharger', nom=fichier.nom) }}">
+            {% if joyplot_interactif %}Télécharger le PNG de référence{% else %}Télécharger le fichier {{ fichier.format | upper }}{% endif %}
+        </a>
+        {% endif %}
+    </header>
+    {% if joyplot_interactif %}
+    {% include "infoarbo/joyplot.html" %}
+    {% elif fichier.format == 'png' %}
+    <img class="ia-image" src="{{ lien('infoarbo.image', nom=fichier.nom) }}" alt="{{ fichier.titre }}">
+    {% elif apercu and apercu.entete %}
+    {% set url_apercu = lien('infoarbo.consulter', nom=fichier.nom) %}
+    <section id="apercu-csv" aria-labelledby="titre-apercu">
+        <h2 id="titre-apercu">Aperçu du fichier</h2>
+        <form class="ia-recherche" action="{{ url_apercu }}#apercu-csv" method="get" role="search">
+            <label for="recherche-csv">Rechercher dans le fichier</label>
+            <div class="ia-controles-csv">
+                <input id="recherche-csv" type="search" name="q" value="{{ recherche }}" maxlength="200">
+                <button class="ia-bouton" type="submit">Rechercher</button>
+                {% if recherche %}<a href="{{ url_apercu }}#apercu-csv">Effacer la recherche</a>{% endif %}
+            </div>
+        </form>
+        {% if apercu.total %}
+        <p class="ia-compte-csv">Lignes {{ apercu.debut }} à {{ apercu.fin }} sur {{ apercu.total }}</p>
+        {% if apercu.pages > 1 %}
+        <nav class="ia-controles-csv ia-pagination" aria-label="Pagination du tableau">
+            {{ lien_page(1, 'Début', apercu.page > 1) }}
+            {{ lien_page(apercu.page - 1, 'Précédente', apercu.page > 1) }}
+            <form class="ia-controles-csv" action="{{ url_apercu }}#apercu-csv" method="get">
+                {% if recherche %}<input type="hidden" name="q" value="{{ recherche }}">{% endif %}
+                <label for="page-csv">Page</label>
+                <input id="page-csv" type="number" name="page" min="1" max="{{ apercu.pages }}" value="{{ apercu.page }}" required>
+                <span>sur {{ apercu.pages }}</span>
+                <button type="submit">Aller</button>
+            </form>
+            {{ lien_page(apercu.page + 1, 'Suivante', apercu.page < apercu.pages) }}
+            {{ lien_page(apercu.pages, 'Fin', apercu.page < apercu.pages) }}
+        </nav>
+        {% endif %}
+        {% set libelles = {'nb_fiches': 'Nombre d’arbres', 'Fiches avec DHP valide': 'Arbres avec DHP valide'} %}
+        <div class="ia-table" role="region" aria-labelledby="titre-apercu" tabindex="0">
+            <table aria-labelledby="titre-apercu">
+                <thead><tr>{% for colonne in apercu.entete %}<th scope="col">{{ libelles.get(colonne, colonne) }}</th>{% endfor %}</tr></thead>
+                <tbody>
+                    {% for ligne in apercu.lignes %}
+                    <tr>{% for valeur in ligne %}<td>{{ valeur }}</td>{% endfor %}</tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif recherche %}
+        <p>Aucune ligne ne correspond à cette recherche.</p>
+        {% else %}
+        <p>Ce fichier ne contient aucune ligne de données.</p>
+        {% endif %}
+    </section>
+    {% elif fichier.format == 'csv' %}
+    <p>Aperçu indisponible. Le fichier peut être téléchargé.</p>
+    {% endif %}
+</div>
+{% endblock %}

@@ -5,6 +5,7 @@ installer_systeme() {
     local packages=() apt=(apt-get)
     command -v wget >/dev/null || packages+=(wget)
     command -v csvcut >/dev/null || packages+=(csvkit)
+    command -v libreoffice >/dev/null && command -v localc >/dev/null || packages+=(libreoffice-calc)
     command -v awk >/dev/null || packages+=(mawk)
     command -v flock >/dev/null || packages+=(util-linux)
     command -v sha256sum >/dev/null || packages+=(coreutils)
@@ -38,10 +39,10 @@ installer_python() {
 
 case "$1" in
     graphiques) installer_python ;;
-    tests) installer_python openpyxl pytest ;;
+    tests) installer_python openpyxl 'Flask>=2.2,<4' pytest ;;
     complet)
         installer_systeme
-        installer_python openpyxl pytest
+        installer_python openpyxl 'Flask>=2.2,<4' pytest
         if ! command -v duckdb >/dev/null; then
             venv/bin/python3 -m pip install duckdb-cli
         fi

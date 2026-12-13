@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}InfoArbo{% endblock %}</title>
+    {% block styles %}{% endblock %}
+</head>
+<body class="ia-local">
+    <a class="ia-saut" href="#contenu-infoarbo">Aller au contenu</a>
+    <header class="ia-entete">
+        <div class="ia-largeur">
+            <a class="ia-marque" href="{{ lien('infoarbo.accueil') }}">InfoArbo</a>
+            <a class="ia-portail" href="https://donnees.montreal.ca/">Données ouvertes de Montréal</a>
+        </div>
+    </header>
+    <main>
+        {% block primary_content %}{% endblock %}
+    </main>
+</body>
+</html>

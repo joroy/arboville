@@ -1,0 +1,70 @@
+{% extends "infoarbo/page.html" %}
+
+{% macro liste_ressources(fichiers) %}
+<ul class="ia-liste">
+    {% for fichier in fichiers %}
+    <li>
+        <a href="{{ lien('infoarbo.consulter', nom=fichier.nom) }}">{{ fichier.titre }}</a>
+        <span class="ia-format">{{ fichier.format | upper }}</span>
+    </li>
+    {% endfor %}
+</ul>
+{% endmacro %}
+
+{% block infoarbo %}
+<header class="ia-intro">
+    <div class="ia-largeur">
+        <p class="ia-sujet">Données ouvertes · Arboriculture</p>
+        <h1>Les arbres publics de Montréal</h1>
+        <p class="ia-chapeau">Consultez le relevé arboricole, comparez les diamètres par arrondissement et suivez leur évolution dans le temps.</p>
+        <nav class="ia-raccourcis" aria-label="Rubriques du catalogue">
+            {% for slug, rubrique, fichiers in sections %}
+            <a href="#{{ slug }}">{{ rubrique }}</a>
+            {% endfor %}
+        </nav>
+    </div>
+</header>
+<div class="ia-largeur ia-contenu">
+    {% if joyplot %}
+    <section class="ia-vedette" aria-labelledby="titre-joyplot">
+        <div class="ia-vedette-entete">
+            <div>
+                <h2 id="titre-joyplot">Distribution du DHP par arrondissement</h2>
+                <p>Diamètre à hauteur de poitrine des arbres recensés, en centimètres.</p>
+            </div>
+            <a class="ia-bouton" href="{{ lien('infoarbo.consulter', nom=joyplot.nom) }}">Explorer la distribution</a>
+        </div>
+        <a class="ia-image-lien" href="{{ lien('infoarbo.consulter', nom=joyplot.nom) }}">
+            <img class="ia-image" src="{{ lien('infoarbo.image', nom=joyplot.nom) }}"
+                 alt="Courbes du DHP par arrondissement avec le DHP moyen, la part des grands diamètres et la canopée.">
+        </a>
+    </section>
+    {% endif %}
+    <div class="ia-rubriques">
+        {% for slug, rubrique, fichiers in sections %}
+        <section class="ia-rubrique" id="{{ slug }}" aria-labelledby="titre-{{ slug }}">
+            <h2 id="titre-{{ slug }}">{{ rubrique }}</h2>
+            {% if fichiers %}
+            {{ liste_ressources(fichiers) }}
+            {% elif slug != 'suivi' or not arrondissements %}
+            <p>Aucune ressource publiée dans cette rubrique.</p>
+            {% endif %}
+            {% if slug == 'suivi' and arrondissements %}
+            <div class="ia-arrondissements">
+                {% for acronyme, nom, fichiers_locaux in arrondissements %}
+                <article class="ia-arrondissement" id="arrondissement-{{ acronyme }}">
+                    <h3>{{ nom }}</h3>
+                    {{ liste_ressources(fichiers_locaux) }}
+                </article>
+                {% endfor %}
+            </div>
+            {% endif %}
+        </section>
+        {% endfor %}
+    </div>
+    <footer class="ia-pied">
+        <p>Source des données municipales · <a href="https://donnees.montreal.ca/dataset/arbres">Ville de Montréal, arbres publics</a></p>
+        <a href="{{ lien('infoarbo.inventaire') }}">Catalogue en JSON</a>
+    </footer>
+</div>
+{% endblock %}

@@ -38,6 +38,15 @@ WITH derniere_capture AS (
     JOIN derniere_capture USING (sha256)
     WHERE isfinite(DHP) AND DHP > 0
     GROUP BY ARROND, ARROND_NOM
+), frequences_dhp AS (
+    SELECT ARROND, ARROND_NOM, DHP, count(*) AS nb_fiches
+    FROM inventaire
+    JOIN derniere_capture USING (sha256)
+    WHERE isfinite(DHP) AND DHP > 0
+    GROUP BY ARROND, ARROND_NOM, DHP
+), mesures_dhp AS (
+    SELECT ARROND, ARROND_NOM, list([DHP, nb_fiches] ORDER BY DHP) AS mesures
+    FROM frequences_dhp GROUP BY ARROND, ARROND_NOM
 ), canopee_2019 AS (
     SELECT cle_arrondissement(arrondissement) AS cle, canopee_pct
     FROM read_csv(getenv('INFOARBO_CANOPEE_CSV'), header = true, delim = ',',
@@ -66,7 +75,11 @@ SELECT
             AND stats_dhp.nom IS NOT DISTINCT FROM ARROND_NOM
         LEFT JOIN canopee_2019 ON cle = cle_arrondissement(ARROND_NOM)
         WHERE chemin = derniere_capture.chemin
-    ) AS distributions
+    ) AS distributions,
+    (
+        SELECT list({'arrond': ARROND, 'nom': ARROND_NOM, 'mesures': mesures} ORDER BY ARROND, ARROND_NOM)
+        FROM mesures_dhp
+    ) AS mesures
 FROM derniere_capture;
 """
 
@@ -90,6 +103,21 @@ def borough_label(arrond, nom):
     if nom:
         return nom
     return f"Arrondissement {arrond}" if arrond is not None else "Arrondissement inconnu"
+
+
+def donnees_joyplot(capture, lissage):
+    mesures = {(ligne["arrond"], ligne["nom"]): ligne["mesures"] for ligne in capture["mesures"] or []}
+    arrondissements = []
+    for (arrond, nom), lignes in groupby(capture["distributions"] or [], key=lambda ligne: (ligne["arrond"], ligne["nom"])):
+        compte = next(lignes)
+        arrondissements.append({
+            "nom": borough_label(arrond, nom),
+            "canopee": compte["canopee_pct"],
+            "ecartees": compte["ecartes"],
+            "mesures": [[dhp, int(nb)] for dhp, nb in mesures.get((arrond, nom), [])],
+        })
+    return {"capture": capture["date_capture"], "maximum_initial": DHP_DISPLAY_LIMIT,
+            "lissage_initial": lissage, "arrondissements": arrondissements}
 
 
 def format_count(count):
@@ -122,7 +150,7 @@ def draw_arbres_recenses(rows, date_capture):
     axis.invert_yaxis()
     axis.set_xlim(0, max(counts) * 1.17)
     axis.xaxis.set_major_formatter(FuncFormatter(lambda count, _: format_count(count)))
-    axis.set_xlabel("Nombre de fiches d’arbres")
+    axis.set_xlabel("Nombre d’arbres recensés")
     axis.set_title(
         f"Arbres recensés par arrondissement\nCapture du {date_capture} (Montréal)",
         loc="left",
@@ -267,6 +295,10 @@ def main():
         figure.savefig(output, dpi=200)
         plt.close(figure)
         print(output)
+    donnees = args.destination / "distribution-dhp.json"
+    donnees.write_text(json.dumps(donnees_joyplot(capture, args.lissage), ensure_ascii=False,
+                                   separators=(",", ":"), allow_nan=False) + "\n", encoding="utf-8")
+    print(donnees)
 
 
 if __name__ == "__main__":

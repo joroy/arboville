@@ -14,8 +14,11 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
   les vues.
 - `graphiques.py` trace les graphiques de la dernière capture avec Matplotlib.
-- `siglenom.py` génère le classeur Excel des essences à partir des deux CSV
-  et joint le classeur à un courriel via SMTP sur demande.
+- `siglenom.py` génère les répertoires des essences par arrondissement et
+  joint le classeur de CDN–NDG à un courriel via SMTP sur demande.
+- `ckanext/infoarbo/` contient le plugin CKAN, ses routes Flask, ses
+  gabarits et l’aperçu local. `statistiques.sql` définit les indicateurs
+  communs à `basic_stat` et aux exports du catalogue.
 
 ## Conventions de modification
 
@@ -24,7 +27,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Écris les requêtes pour DuckDB et conserve les noms de colonnes des CSV
   exportés, sauf si la tâche demande de les modifier.
 - Dans les textes destinés au public, utilise « relevé arboricole » pour
-  les données municipales et « fiches d’arbres » pour les lignes comptées.
+  les données municipales et « arbre » ou « arbre recensé » pour les
+  dénombrements. Utilise « ligne » pour décrire la structure d’un CSV.
 
 ## Contraintes à préserver
 
@@ -39,12 +43,14 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Une relance de `just snapshot` avec le même horodatage explicite doit
   renvoyer la même archive après validation. Sans horodatage explicite,
   chaque invocation représente une nouvelle observation.
-- Compte chaque ligne du relevé arboricole comme une fiche. `EMP_NO` et la
+- Compte un arbre recensé par ligne du relevé arboricole. `EMP_NO` et la
   paire `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
 - Pour le joyplot, utilise les classes de DHP de 5 cm de DuckDB et garde
   les mêmes échelles et le même lissage pour tous les arrondissements.
-  Les mesures à partir de 150 cm contribuent à la densité. Indique leur
-  nombre sous le graphique.
+  Dans le PNG de référence, les mesures à partir de 150 cm contribuent
+  à la densité. Indique leur nombre sous le graphique. Dans la vue
+  interactive, les deux bornes sont inclusives et les déciles se calculent sur les
+  mesures retenues avant le lissage.
 - Pour le suivi, sélectionne la dernière capture selon le calendrier de
   Montréal et conserve les lacunes. Au bilan annuel, rapporte la dernière
   capture de l’année et le nombre de mois où l’arrondissement est présent.
@@ -61,9 +67,13 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just list-champs` vérifie le schéma du CSV local.
 - `just basic_stat` calcule les statistiques de DHP et les rapproche de
   la canopée 2019. Passe le chemin d’un CSV pour analyser une autre capture.
-- `just siglenom-cdn` produit les deux CSV des essences et `SigleNom.xlsx`
-  depuis le relevé local. Vérifie la liste complète et le tri des blocs
-  dans `siglenomprint` après une modification de l’export.
+- `just siglenom` produit les deux CSV, le classeur et le PDF par
+  arrondissement dans `result/siglenom/`, avec un suffixe pour chaque
+  acronyme municipal. Après une modification de
+  l’export, vérifie la liste complète, le tri des blocs, et le PDF d’une
+  page A4 paysage composé uniquement de l’onglet `siglenomprint`.
+- `just siglenom-cdn` prépare les deux CSV et `result/SigleNom-CDNNDG.xlsx`
+  pour le parcours d’envoi de CDN–NDG.
 - `just send-siglenom adresse` joint le classeur existant à un courriel.
   Vérifie le comportement avec un serveur SMTP simulé pour les tests.
 - `just snapshot` crée une observation. Pour pouvoir la rejouer, fournis
@@ -72,13 +82,17 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just ingest /chemin/verification.duckdb` importe les captures dans
   une base de vérification.
 - `just pre-graphiques` installe Matplotlib et NumPy dans `venv/`.
-- `just graphiques` génère les deux PNG de la dernière capture.
+- `just graphiques` génère les deux PNG et les données JSON du joyplot
+  interactif pour la dernière capture.
 - `just LISSAGE_DHP=8 graphiques` règle le lissage du joyplot à 8 cm.
 - `just sync data liste-arrondissements.csv` télécharge le référentiel
   des acronymes pour les exports et graphiques de suivi.
 - `just suivi` exporte les indicateurs mensuels et annuels dans `result/`.
 - `just suivi-graphique CDNNDG` trace le suivi mensuel de Côte-des-Neiges–Notre-Dame-de-Grâce.
   Ajoute `annuel` pour tracer le bilan annuel.
+- `just publier` prépare les résultats du catalogue dans `result/publication/`.
+- `just site` lance l’aperçu Flask à `/infoarbo/`.
+- `just test-ckan URL` vérifie les routes d’une instance CKAN configurée.
 
 ## Validation
 
@@ -95,6 +109,8 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - Après une modification de la visualisation, lance `just graphiques`
   et vérifie les PNG. Pour un changement du lissage, compare les rendus
   à 5 et à 8 cm.
+- Après un changement de publication ou de routes, vérifie le catalogue
+  et ses téléchargements avec `just publier` et `just test`.
 
 ## Tests
 
