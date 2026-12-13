@@ -150,7 +150,7 @@ async function ouvrirJoyplot(section) {
     const interfaceJoyplot = section.querySelector(".ia-joyplot-interface");
     const reference = section.querySelector(".ia-joyplot-reference");
     statut.hidden = false;
-    statut.textContent = "Chargement du joyplot interactif…";
+    statut.textContent = "Chargement de la distribution du DHP…";
 
     try {
         const reponse = await fetch(section.dataset.joyplot);
@@ -237,7 +237,7 @@ async function ouvrirJoyplot(section) {
         reference.hidden = true;
         actualiser();
     } catch {
-        statut.textContent = "Le joyplot interactif est indisponible. Le graphique de référence est affiché ci-dessous.";
+        statut.textContent = "La distribution interactive est indisponible. Le graphique de référence est affiché ci-dessous.";
     }
 }
 

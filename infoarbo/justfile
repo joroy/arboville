@@ -61,7 +61,7 @@ publier:
     just --set RESULT_DIR "$temporaire" siglenom
     INFOARBO_STAT_CSV="{{DATA_DIR}}/arbres-publics.csv" INFOARBO_PUBLICATION_DEST="$temporaire" \
         duckdb -batch -bail -f publication.sql
-    mv -- "$temporaire"/*.* "$destination/"
+    mv -- "$temporaire"/*.{csv,json,png} "$destination/"
     "{{PYTHON}}" siglenom.py installer "$temporaire/siglenom" "$destination/siglenom"
     printf '%s\n' "$destination"
 

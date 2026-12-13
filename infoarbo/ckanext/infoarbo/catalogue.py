@@ -19,7 +19,6 @@ MIMES = {
     "png": "image/png",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     "zip": "application/zip",
-    "duckdb": "application/octet-stream",
 }
 SUIVI = re.compile(r"suivi-(mensuel|annuel)-([A-Z]+)\.png")
 SIGLENOM = re.compile(r"(SigleNom|siglenom|siglenom_with_count)-([A-Z]+)\.(xlsx|csv|pdf)")
@@ -57,7 +56,7 @@ class Fichier:
 FICHIERS = (
     Fichier("analyses", "resultats", "distribution-dhp.png", "Distribution du DHP par arrondissement",
             "Compare les diamètres, le DHP moyen, la part d’au moins 60 cm et la canopée de 2019."),
-    Fichier("analyses", "resultats", "distribution-dhp.json", "Données du joyplot interactif",
+    Fichier("analyses", "resultats", "distribution-dhp.json", "Données de la distribution du DHP",
             "Nombre d’arbres pour chaque diamètre mesuré et chaque arrondissement."),
     Fichier("analyses", "resultats", "arbres-recenses-par-arrondissement.png",
             "Arbres recensés par arrondissement"),
@@ -76,7 +75,6 @@ FICHIERS = (
     Fichier("sources", "donnees", "canopee-2019.zip", "Géométries de la canopée de 2019"),
     Fichier("sources", "references", "canopee-2019.csv", "Indices de canopée de 2019 par arrondissement"),
     Fichier("sources", "resultats", "champs.csv", "Schéma du relevé arboricole"),
-    Fichier("sources", "resultats", "infoarbo.duckdb", "Base DuckDB des captures"),
 )
 
 

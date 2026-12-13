@@ -49,6 +49,7 @@ def test_accueil_et_catalogue_des_artefacts(portail):
     assert "/infoarbo/image/distribution-dhp.png" in accueil
     assert ">Explorer la distribution</a>" in accueil
     assert "Capture du 2026-12-08 à 01:24:35 UTC" in accueil
+    assert "infoarbo.duckdb" not in accueil
     ordre = [accueil.index(f'id="{slug}"') for slug in ("analyses", "essences", "sources", "suivi")]
     assert ordre == sorted(ordre)
     cdnndg = accueil.split('id="arrondissement-CDNNDG">', 1)[1].split("</article>", 1)[0]
@@ -64,7 +65,7 @@ def test_accueil_et_catalogue_des_artefacts(portail):
     index = client.get("/infoarbo/catalogue.json").json["ressources"]
     assert {fichier["nom"] for fichier in index} == {
         "distribution-dhp.png", "suivi-annuel-CDNNDG.png", "suivi-mensuel-CDNNDG.png", "suivi-mensuel-PMR.png",
-        "indicateurs-mensuels.csv", "SigleNom-CDNNDG.xlsx", "siglenom_with_count-CDNNDG.csv", "infoarbo.duckdb", CAPTURE,
+        "indicateurs-mensuels.csv", "SigleNom-CDNNDG.xlsx", "siglenom_with_count-CDNNDG.csv", CAPTURE,
         "liste-arrondissements.csv", "canopee-2019.zip", "canopee-2019.csv",
     }
     for fichier in index:
@@ -249,7 +250,14 @@ def test_joyplot_interactif_avec_un_graphique_de_reference(portail):
     assert 'id="joyplot-minimum" type="number" min="0" step="any" value="0"' in page
     assert "DHP maximal (cm)" in page and "Tous les déciles" in page
     assert "Arbres retenus" in page
+    assert 'aria-label="Distribution du DHP par arrondissement"' in page
+    assert 'aria-label="Indicateurs par arrondissement"' in page
     assert "/infoarbo/image/distribution-dhp.png" in page
+    titre_donnees = "Données de la distribution du DHP"
+    accueil = client.get("/infoarbo/").get_data(as_text=True)
+    assert f'href="/infoarbo/ressources/distribution-dhp.json">{titre_donnees}</a>' in accueil
+    donnees = client.get("/infoarbo/ressources/distribution-dhp.json").get_data(as_text=True)
+    assert f"<h1>{titre_donnees}</h1>" in donnees
     assert client.get("/infoarbo/telecharger/distribution-dhp.json").json == {}
     for module in ("joyplot.mjs", "joyplot-modele.mjs"):
         reponse = client.get(f"/infoarbo/assets/{module}")
@@ -301,6 +309,13 @@ def test_refuse_les_fichiers_hors_catalogue_ou_absents(portail, nom):
     client, resultats, *_ = portail
     (resultats / "non-publie.csv").write_text("privé", encoding="utf-8")
     assert client.get(f"/infoarbo/telecharger/{nom}").status_code == 404
+
+
+@pytest.mark.parametrize("route", ["ressources", "telecharger"])
+def test_ne_publie_pas_la_base_des_captures(portail, route):
+    client, resultats, *_ = portail
+    (resultats / "infoarbo.duckdb").write_bytes(b"ancienne base de publication")
+    assert client.get(f"/infoarbo/{route}/infoarbo.duckdb").status_code == 404
 
 
 def test_ignore_les_liens_symboliques_et_supporte_un_site_vide(portail, tmp_path):
