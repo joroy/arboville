@@ -59,8 +59,11 @@
             <p class="ia-carte-statut" data-erreur-filtres role="status" hidden></p>
             <div class="ia-carte-panneau">
                 <div class="ia-carte-vue">
-                    <div class="ia-carte-osm" data-carte-osm role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
-                    <button class="ia-carte-recentrer" type="button" data-recentrer-resultats>Cadrer les résultats</button>
+                    <div class="ia-carte-osm" id="carte-osm-arbres" data-carte-osm role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
+                    <div class="ia-carte-boutons">
+                        <button type="button" data-recentrer-resultats>Cadrer les résultats</button>
+                        <button type="button" data-agrandir-carte aria-controls="carte-osm-arbres" aria-expanded="false">Agrandir la carte</button>
+                    </div>
                     <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
                 </div>
                 <div class="ia-carte-tableau">

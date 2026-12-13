@@ -67,7 +67,7 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
         carte.fitBounds([[sud, ouest], [nord, est]], { padding: [24, 24], maxZoom: 17 });
     };
     ajuster(limites);
-    L.control.zoom({ zoomInTitle: "Agrandir la carte", zoomOutTitle: "Réduire la carte" }).addTo(carte);
+    L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
     L.control.scale({ imperial: false }).addTo(carte);
     const fond = L.tileLayer(tuilesOSM, {
         attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
@@ -116,7 +116,14 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     }
 
     carte.on("moveend resize", redessiner);
-    new ResizeObserver(() => carte.invalidateSize({ pan: false })).observe(conteneur);
+    new ResizeObserver(() => carte.invalidateSize()).observe(conteneur);
+    const agrandir = section.querySelector("[data-agrandir-carte]");
+    const panneau = conteneur.closest(".ia-carte-panneau");
+    agrandir.addEventListener("click", () => {
+        const agrandie = panneau.classList.toggle("ia-carte-panneau-agrandi");
+        agrandir.setAttribute("aria-expanded", String(agrandie));
+        agrandir.textContent = agrandie ? "Réduire la carte" : "Agrandir la carte";
+    });
     carte.on("click", (event) => {
         const rayon = 8;
         const nordOuest = carte.containerPointToLatLng(event.containerPoint.subtract([rayon, rayon]));

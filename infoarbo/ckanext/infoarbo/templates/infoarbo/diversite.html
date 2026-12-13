@@ -1,0 +1,93 @@
+{% extends "infoarbo/page.html" %}
+
+{% macro mesure_barre(barre, classe, suffixe='') %}
+<div class="ia-diversite-mesure">
+    <div class="ia-diversite-piste" aria-hidden="true">
+        <span class="ia-diversite-{{ classe }}" style="--largeur: {{ barre.largeur }}%"></span>
+    </div>
+    <span class="ia-diversite-valeur">{{ barre.libelle }}{{ suffixe }}</span>
+</div>
+{% endmacro %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail">
+    <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour au catalogue</a></p>
+    <h1>Diversité des genres et des essences</h1>
+    {% if graphiques %}
+    <section class="ia-diversite-section" id="composition" aria-labelledby="titre-composition">
+        <h2 id="titre-composition">Composition d’un arrondissement</h2>
+        <form class="ia-diversite-controles" action="{{ lien('infoarbo.diversite') }}#composition" method="get">
+            <label for="diversite-arrondissement">Arrondissement</label>
+            <select id="diversite-arrondissement" name="arrondissement">
+                {% for nom in graphiques.arrondissements %}
+                <option value="{{ nom }}"{% if nom == graphiques.arrondissement %} selected{% endif %}>{{ nom }}</option>
+                {% endfor %}
+            </select>
+            <input type="hidden" name="mesure" value="{{ graphiques.mesure }}">
+            <button type="submit">Afficher</button>
+        </form>
+        <p>Part des arbres classés dans chacune des huit catégories les plus fréquentes. Les noms affichés sont des exemples associés aux sigles du relevé.</p>
+        <div class="ia-diversite-panneaux">
+            {% for panneau in graphiques.panneaux %}
+            <section class="ia-diversite-panneau" aria-labelledby="titre-{{ panneau.classe }}">
+                <h3 id="titre-{{ panneau.classe }}">{{ panneau.titre }}</h3>
+                <p>{{ panneau.arbres }} arbres classés</p>
+                {% if panneau.categories %}
+                <div class="ia-diversite-axe" aria-hidden="true"><span>0 %</span><span>50 %</span><span>100 %</span></div>
+                <ul class="ia-diversite-lignes">
+                    {% for categorie in panneau.categories %}
+                    <li>
+                        <span>{% if categorie.code %}<strong>{{ categorie.code }}</strong>{% endif %} {{ categorie.nom }}</span>
+                        {{ mesure_barre(categorie, panneau.classe, ' %') }}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% else %}
+                <p>Aucune catégorie à afficher pour cet arrondissement.</p>
+                {% endif %}
+            </section>
+            {% endfor %}
+        </div>
+        <p><a href="{{ lien('infoarbo.consulter', nom='composition-taxonomique.csv') }}">Consulter le tableau de composition complet</a></p>
+    </section>
+
+    <section class="ia-diversite-section" id="comparaison" aria-labelledby="titre-comparaison">
+        <h2 id="titre-comparaison">Comparaison entre arrondissements</h2>
+        <form class="ia-diversite-controles" action="{{ lien('infoarbo.diversite') }}#comparaison" method="get">
+            <label for="diversite-mesure">Indicateur</label>
+            <select id="diversite-mesure" name="mesure">
+                {% for identifiant, titre in graphiques.mesures.items() %}
+                <option value="{{ identifiant }}"{% if identifiant == graphiques.mesure %} selected{% endif %}>{{ titre }}</option>
+                {% endfor %}
+            </select>
+            <input type="hidden" name="arrondissement" value="{{ graphiques.arrondissement }}">
+            <button type="submit">Comparer</button>
+        </form>
+        {% if graphiques.mesure == 'effective' %}
+        <p>La diversité effective correspond au nombre de catégories également fréquentes qui donnerait la même diversité.</p>
+        {% endif %}
+        <div class="ia-carte-legende ia-diversite-legende" aria-label="Légende de la comparaison">
+            <span><i class="ia-diversite-genre" aria-hidden="true"></i> Genres</span>
+            <span><i class="ia-diversite-essence" aria-hidden="true"></i> Essences</span>
+        </div>
+        <div class="ia-diversite-comparaison">
+            <div class="ia-diversite-axe" aria-hidden="true"><span>0</span><span>{{ graphiques.maximum // 2 }}</span><span>{{ graphiques.maximum }}</span></div>
+            <dl>
+                {% for nom, genre, essence in graphiques.comparaison %}
+                <div>
+                    <dt>{{ nom }}</dt>
+                    <dd>
+                        <div role="group" aria-label="Genres">{{ mesure_barre(genre, 'genre') }}</div>
+                        <div role="group" aria-label="Essences">{{ mesure_barre(essence, 'essence') }}</div>
+                    </dd>
+                </div>
+                {% endfor %}
+            </dl>
+        </div>
+        <p><a href="{{ lien('infoarbo.consulter', nom='diversite-par-arrondissement.csv') }}">Consulter le tableau de diversité par arrondissement</a></p>
+    </section>
+    {% else %}
+    <p>Aucune donnée de diversité disponible pour cette capture.</p>
+    {% endif %}
+</div>
+{% endblock %}

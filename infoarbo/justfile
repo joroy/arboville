@@ -7,6 +7,7 @@ URLS     := "urls.txt"
 CAPTURE_UTC_PATTERN := "[0-9]{8}T[0-9]{15}Z"
 PYTHON   := if path_exists("venv/bin/python3") == "true" { "venv/bin/python3" } else { "python3" }
 INFOARBO := if path_exists("venv/bin/infoarbo") == "true" { "venv/bin/infoarbo" } else { PYTHON + " -m ckanext.infoarbo.cli" }
+NAVIGATEURS := env_var_or_default("PLAYWRIGHT_BROWSERS_PATH", justfile_directory() / "venv" / "navigateurs")
 export PATH := env("PATH") + ":" + (justfile_directory() / "venv" / "bin")
 export LISSAGE_DHP := "5"
 
@@ -18,6 +19,15 @@ test:
 
 pre-tests:
     bash deps.sh tests
+
+# Installe Playwright et le navigateur des tests de bout en bout.
+pre-tests-e2e:
+    PLAYWRIGHT_BROWSERS_PATH="{{NAVIGATEURS}}" bash deps.sh tests-e2e
+
+# Exécute les parcours dans un navigateur réel sur une publication temporaire.
+[positional-arguments]
+test-e2e *options:
+    PLAYWRIGHT_BROWSERS_PATH="{{NAVIGATEURS}}" MPLBACKEND=Agg "{{PYTHON}}" -B -m pytest -v tests_e2e --output venv/test-results "$@"
 
 # Installe Matplotlib et NumPy dans un environnement Python local.
 pre-graphiques:
@@ -50,7 +60,7 @@ publier:
 site port="5000":
     {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --port "$1"
 
-# Vérifie les routes sur une instance CKAN qui a publié le catalogue.
+# Vérifie par HTTP les pages et téléchargements du catalogue publié.
 [positional-arguments]
 test-ckan url:
     INFOARBO_CKAN_URL="$1" "{{PYTHON}}" -B -m pytest -v tests_ckan

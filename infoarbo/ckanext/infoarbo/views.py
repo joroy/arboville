@@ -1,9 +1,17 @@
 import csv
+import os
+from pathlib import Path
+import sqlite3
 
 from flask import Blueprint, abort, jsonify, render_template, request, send_file, url_for
 
 from .apercu import lire_apercu
 from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
+from .diversite import preparer_graphiques
+from . import terrain
+
+
+FICHIERS_DIVERSITE = ("diversite-par-arrondissement.csv", "composition-taxonomique.csv")
 
 
 def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/local.html"):
@@ -46,7 +54,20 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         joyplot = ressources.get("distribution-dhp.png")
         return rendu("infoarbo/accueil.html", cadre=cadre, lien=lien, titre="InfoArbo",
                      sections=sections, arrondissements=arrondissements,
-                     joyplot=joyplot[0] if joyplot else None, cartes_disponibles="carte-arbres.json" in ressources)
+                     joyplot=joyplot[0] if joyplot else None, cartes_disponibles="carte-arbres.json" in ressources,
+                     diversite_disponible=all(nom in ressources for nom in FICHIERS_DIVERSITE))
+
+    @routes.get("/diversite")
+    def diversite():
+        ressources = catalogue(dossiers())
+        try:
+            synthese, composition = (ressources[nom][1] for nom in FICHIERS_DIVERSITE)
+            graphiques = preparer_graphiques(synthese, composition, request.args.get("arrondissement"),
+                                            request.args.get("mesure"))
+        except (OSError, UnicodeError, csv.Error, KeyError, ValueError):
+            abort(404)
+        return rendu("infoarbo/diversite.html", cadre=cadre, lien=lien, titre="Diversité des genres et des essences",
+                     graphiques=graphiques)
 
     @routes.get("/cartes")
     def cartes():
@@ -55,6 +76,55 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             abort(404)
         return rendu("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
                      canopee_disponible="carte-canopee.json" in ressources)
+
+    @routes.get("/terrain")
+    def mode_terrain():
+        chemins = dossiers()
+        dossier = chemins.get("resultats")
+        index = Path(dossier) / terrain.INDEX_TERRAIN if dossier else None
+        disponible = index is not None and index.is_file()
+        recherche = request.args.get("q", "").strip()[:150]
+        selection = request.args.get("selection", "")[:85]
+        vue = None
+        if recherche and disponible:
+            try:
+                vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int))
+            except sqlite3.Error:
+                abort(503)
+
+        lieu = vue["lieu"] if vue else None
+        liens = terrain.liens_navigation(lieu)
+        point = lieu["coordonnees"] if lieu else None
+        donnees = chemins.get("donnees")
+        travaux = None
+        if point and donnees:
+            try:
+                travaux = terrain.entraves_proches(Path(donnees) / terrain.FICHIER_ENTRAVES, point)
+            except (OSError, UnicodeError, csv.Error, KeyError):
+                pass
+
+        service = os.getenv("INFOARBO_OSRM_URL")
+        distance, consommation, prix = (request.args.get(champ, "").strip()[:12]
+                                       for champ in ("distance", "consommation", "prix"))
+        aller_retour = request.args.get("aller_retour") == "1"
+        action = request.args.get("action")
+        distance_calculee = False
+        erreur = None
+        if action == "distance" and point and service:
+            try:
+                distance = terrain.distance_routiere(service, point)
+                distance_calculee = True
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                erreur = "Distance routière indisponible. Saisissez celle indiquée dans Google Maps."
+        carburant = terrain.calculer_carburant(distance, consommation, prix, aller_retour) if liens else None
+        if liens and action == "carburant" and carburant is None:
+            erreur = "Indiquez une distance valide, une consommation et un prix au litre supérieurs à zéro."
+
+        return rendu("infoarbo/terrain.html", cadre=cadre, lien=lien, titre="Mode terrain",
+                     recherche=recherche, selection=selection, disponible=disponible, vue=vue, liens=liens,
+                     travaux=travaux, depart=terrain.DEPART, distance=distance, consommation=consommation, prix=prix,
+                     aller_retour=aller_retour, carburant=carburant, erreur=erreur, distance_calculee=distance_calculee,
+                     routage=bool(service and point), rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")
     def consulter(nom):

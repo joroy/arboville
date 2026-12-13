@@ -13,7 +13,7 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   `infoarbo publier` et `infoarbo site`. Leurs recettes `just` transmettent
   les chemins et paramètres. `operations.py` gère la capture et la publication.
 - `deps.sh` regroupe l’installation des dépendances pour `just deps`,
-  `just pre-graphiques` et `just pre-tests`.
+  `just pre-graphiques`, `just pre-tests` et `just pre-tests-e2e`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
   les vues.
 - `graphiques.py` trace les graphiques de la dernière capture avec Matplotlib.
@@ -26,6 +26,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   et les variations mensuelles. `cartographie.py` prépare les données des
   cartes et calcule le recouvrement des quartiers par la canopée. La carte
   des arbres utilise Leaflet 1.9.4 et affiche l’attribution OpenStreetMap.
+- `terrain.py` prépare l’index de recherche à partir de la dernière
+  capture et des adresses municipales. La vue de terrain lit les
+  entraves depuis le fichier synchronisé et estime le coût du trajet
+  selon la consommation et le prix indiqués.
 
 ## Conventions de modification
 
@@ -70,6 +74,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   la date du relevé.
 - Dans les aperçus CSV, applique la recherche et le tri à tout le fichier
   avant la pagination. Place les valeurs vides à la fin dans les deux sens.
+- En mode terrain, affiche les correspondances distinctes d’un numéro
+  d’emplacement et la date de capture. Distingue la coordonnée d’un arbre
+  de celle d’une adresse et conserve l’adresse choisie pendant la sélection
+  d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 
 ## Commandes de travail
 
@@ -109,8 +117,12 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just publier` prépare les résultats du catalogue dans `result/publication/`.
 - `just sync data quartierreferencehabitation.geojson` télécharge les limites
   des quartiers pour le rapprochement avec la canopée de 2019.
+- `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
+  `just sync data entraves-travaux-en-cours.csv` actualise les entraves
+  consultées par le mode terrain.
 - `just site` lance l’aperçu Flask à `/infoarbo/`.
-- `just test-ckan URL` vérifie les routes d’une instance CKAN configurée.
+- `just test-ckan URL` vérifie par HTTP les pages et téléchargements d’un
+  catalogue publié via CKAN ou l’aperçu Flask.
 
 ## Validation
 
@@ -136,4 +148,7 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   `pytest.mark.parametrize` lorsque plusieurs cas vérifient le même comportement.
 - Lance `just deps` pour préparer l’environnement de test.
   `just pre-tests` installe seulement ses bibliothèques Python.
+- Après un changement du parcours de terrain, lance aussi `just test-e2e`.
+  `just pre-tests-e2e` installe Playwright et Chromium. Utilise des données
+  synthétiques et intercepte les services externes dans les tests navigateur.
 - Depuis `infoarbo/`, vérifie que `just test` réussit avant de créer un commit.

@@ -522,7 +522,7 @@
 }
 
 .ia-carte-actions button,
-.ia-carte-recentrer {
+.ia-carte-boutons button {
     padding: 0.4rem 0.65rem;
     border: 1px solid var(--ia-bordure);
     border-radius: 0.25rem;
@@ -540,6 +540,15 @@
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
     gap: 1rem;
+}
+
+.ia-carte-panneau-agrandi {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.ia-carte-panneau-agrandi .ia-carte-osm {
+    height: clamp(38rem, 76vh, 58rem);
+    height: clamp(38rem, 76dvh, 58rem);
 }
 
 .ia-carte-vue {
@@ -581,21 +590,31 @@
     pointer-events: none;
 }
 
-.ia-carte-recentrer {
+.ia-carte-boutons {
     position: absolute;
     top: 0.65rem;
     right: 0.65rem;
+    left: 3rem;
     z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.35rem;
+    pointer-events: none;
 }
 
-.ia-carte-recentrer:disabled {
+.ia-carte-boutons button {
+    pointer-events: auto;
+}
+
+.ia-carte-boutons button:disabled {
     cursor: default;
     opacity: 0.65;
 }
 
 .ia-carte-tuiles {
     position: absolute;
-    top: 3.5rem;
+    bottom: 2rem;
     right: 0.65rem;
     z-index: 1;
     margin: 0;
@@ -673,14 +692,269 @@
     border-radius: 50%;
 }
 
+.ia-diversite-section {
+    margin-block: 2rem;
+}
+
+.ia-diversite-controles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem 0.8rem;
+}
+
+.ia-diversite-controles :is(select, button) {
+    max-width: 100%;
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.25rem;
+    background: #fff;
+    color: var(--ia-encre);
+    font: inherit;
+}
+
+.ia-diversite-controles button {
+    background: var(--ia-rouge);
+    border-color: var(--ia-rouge);
+    color: #fff;
+    cursor: pointer;
+}
+
+.ia-diversite-panneaux {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+
+.ia-diversite-panneau,
+.ia-diversite-comparaison {
+    padding: 1rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.45rem;
+}
+
+.ia-diversite-panneau h3,
+.ia-diversite-panneau p {
+    margin: 0 0 0.6rem;
+}
+
+.ia .ia-diversite-lignes {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.ia-diversite-lignes li {
+    margin-bottom: 0.55rem;
+}
+
+.ia-diversite-mesure {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 4.5rem;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.ia-diversite-axe {
+    display: flex;
+    justify-content: space-between;
+    margin-right: 4.9rem;
+    color: var(--ia-neutre);
+    font-size: 0.85rem;
+}
+
+.ia-diversite-piste {
+    height: 0.8rem;
+    border-radius: 0.2rem;
+    background: var(--ia-fond);
+    box-shadow: inset 0 0 0 1px var(--ia-bordure);
+}
+
+.ia-diversite-piste > span {
+    display: block;
+    width: var(--largeur);
+    height: 100%;
+    border-radius: inherit;
+}
+
+.ia-diversite-genre {
+    --ia-teinte: #146051;
+    background: var(--ia-teinte);
+}
+
+.ia-diversite-essence {
+    --ia-teinte: #775199;
+    background: var(--ia-teinte);
+}
+
+.ia-diversite-valeur {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.ia-diversite-legende {
+    margin-bottom: 0.6rem;
+}
+
+.ia-diversite-comparaison dl,
+.ia-diversite-comparaison dd {
+    margin: 0;
+}
+
+.ia-diversite-comparaison dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: center;
+    gap: 0.8rem;
+    padding-block: 0.45rem;
+    border-top: 1px solid var(--ia-bordure);
+}
+
+.ia-diversite-comparaison > .ia-diversite-axe {
+    margin-left: calc((100% - 0.8rem) / 3 + 0.8rem);
+}
+
+.ia-terrain section {
+    margin-block: 1.8rem;
+}
+
+.ia-terrain-recherche {
+    display: grid;
+    grid-template-columns: minmax(0, 34rem) max-content;
+    gap: 0.5rem 0.65rem;
+    align-items: end;
+}
+
+.ia-terrain-recherche label {
+    grid-column: 1 / -1;
+}
+
+.ia-terrain :is(label, dt) {
+    font-weight: 600;
+}
+
+.ia-terrain input:not([type="checkbox"]) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 2.8rem;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--ia-neutre);
+    border-radius: 0.3rem;
+    background: #fff;
+    color: var(--ia-encre);
+    font: inherit;
+}
+
+.ia-terrain button.ia-bouton {
+    min-height: 2.8rem;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid var(--ia-rouge);
+    border-radius: 0.3rem;
+    background: var(--ia-rouge);
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ia-terrain button.ia-bouton-secondaire {
+    background: #fff;
+    color: var(--ia-rouge);
+}
+
+.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) {
+    padding: 0;
+    list-style: none;
+}
+
+.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) li {
+    padding: 0.55rem 0;
+    border-bottom: 1px solid var(--ia-bordure);
+}
+
+.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) span {
+    display: block;
+    color: var(--ia-neutre);
+}
+
+.ia-terrain-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-block: 0.85rem;
+}
+
+.ia-terrain-panneau {
+    padding: clamp(0.8rem, 2.5vw, 1.45rem);
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.45rem;
+    background: var(--ia-fond);
+}
+
+.ia-terrain-panneau h2 {
+    margin-top: 0;
+}
+
+.ia-terrain-details,
+.ia-terrain-champs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 0.75rem 1.4rem;
+}
+
+.ia-terrain-details > div {
+    padding-top: 0.45rem;
+    border-top: 1px solid var(--ia-bordure);
+}
+
+.ia-terrain-details dd {
+    margin: 0.2rem 0 0;
+}
+
+.ia-terrain-champs input {
+    display: block;
+    margin-top: 0.35rem;
+}
+
+.ia-terrain-case {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.8rem;
+}
+
+.ia-terrain-source {
+    color: var(--ia-neutre);
+    font-size: 0.9rem;
+}
+
+.ia-terrain-cout strong {
+    font-size: 1.4rem;
+}
+
 @media (max-width: 780px) {
     .ia-carte-panneau {
         grid-template-columns: 1fr;
+    }
+
+    .ia-diversite-comparaison dl > div {
+        grid-template-columns: 1fr;
+        gap: 0.2rem;
+    }
+
+    .ia-diversite-comparaison > .ia-diversite-axe {
+        margin-left: 0;
     }
 }
 
 @media (max-width: 540px) {
     .ia-largeur {
         width: calc(100% - 1.5rem);
+    }
+
+    .ia-terrain-recherche {
+        grid-template-columns: 1fr;
     }
 }

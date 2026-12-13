@@ -148,12 +148,24 @@ Au bas du catalogue, chaque arrondissement rassemble ses graphiques de suivi men
 
 Les aperçus des CSV affichent 20 lignes par page. La recherche parcourt toutes les colonnes et toutes les lignes du fichier et ignore les accents et la casse. Clique sur un en-tête pour trier tout le résultat filtré, puis à nouveau pour inverser l’ordre. Le tri compare les nombres par valeur et le texte sans tenir compte des accents ni de la casse. Les cellules vides viennent en dernier. La recherche et le tri sont conservés lors de la pagination.
 
+Dans **Diversité des genres et des essences**, choisis un arrondissement pour voir la part des huit genres et des huit essences les plus fréquents parmi les arbres classés à chaque niveau. Les catégories restantes sont regroupées. Le second graphique compare les arrondissements selon la diversité effective ou le nombre de catégories distinctes, avec un classement décroissant selon l’indicateur des essences.
+
+Dans **Mode terrain**, cherche un arbre par adresse civique ou numéro d’emplacement (`EMP_NO`). Plusieurs arbres peuvent partager un numéro. La page les affiche avec leur arrondissement et leurs repères pour pouvoir choisir le bon arbre. Si une adresse officielle existe sans arbre associé dans le relevé, la page propose jusqu’à 24 arbres géolocalisés dans un rayon de 100 m autour de l’adresse choisie. La destination affiche les renseignements disponibles, dont l’essence, le DHP et sa date de mesure, la plantation, le côté de rue, le parc ou le repère près de la façade, ainsi que les restrictions de stationnement inscrites au relevé. [Relevé arboricole](https://www.donneesquebec.ca/recherche/dataset/vmtl-arbres) · [Adresses ponctuelles](https://www.donneesquebec.ca/recherche/dataset/vmtl-adresses-ponctuelles)
+
+L’itinéraire Google Maps part du 6960 avenue Darlington, la forme officielle de l’adresse. Street View ouvre le panorama le plus proche du point connu. Le coût en carburant se calcule avec la distance routière, la consommation du véhicule et le prix au litre, à l’aller ou à l’aller-retour. La distance peut être reportée depuis Google Maps. Pour activer le calcul automatique de la distance, définis `INFOARBO_OSRM_URL` avec l’URL de base d’un service OSRM qui couvre Montréal, dans l’environnement de Flask ou de CKAN. [Liens Google Maps et Street View](https://developers.google.com/maps/documentation/urls/get-started) · [API OSRM](https://project-osrm.org/docs/v5.24.0/api/#route-service)
+
+Le mode terrain présente aussi les permis d’entrave en cours à 300 m ou moins de la destination connue, ainsi que les liens vers le service Info entraves et travaux et le réseau de camionnage. [Entraves et travaux](https://www.donneesquebec.ca/recherche/dataset/vmtl-info-travaux) · [Carte du réseau de camionnage](https://montreal.ca/services/carte-du-reseau-de-camionnage)
+
+`just publier` crée l’index SQLite interne du mode terrain à partir de la dernière capture arboricole et des adresses synchronisées. Pour actualiser les adresses, lance `just sync data adresses.csv`, puis `just publier`. `just sync data entraves-travaux-en-cours.csv` actualise les entraves dès la requête suivante. Les deux sources municipales sont incluses dans `just sync`. `just snapshot` archive le relevé arboricole.
+
 Dans **Explorer la distribution**, règle les DHP minimal et maximal et le lissage gaussien avec les curseurs ou les champs numériques. Les bornes, fixées au départ à 0 et 150 cm, sont inclusives. Elles déterminent les arbres qui contribuent aux courbes, à la part des DHP d’au moins 60 cm et aux déciles. La moyenne conserve en plus sa limite de 230 cm. Le lissage agit sur les courbes à partir des classes de 5 cm. Les déciles D1 à D9 sont calculés sur les diamètres mesurés, avec interpolation entre deux valeurs si nécessaire. Sélectionne un décile sur le graphique ou ouvre le tableau sous le graphique pour lire toutes les valeurs en centimètres. L’indice de canopée reste celui de 2019.
 
 | Route | Résultat |
 |---|---|
 | `/infoarbo/` | Page du catalogue et joyplot |
 | `/infoarbo/cartes` | Cartes interactives des arbres et de la canopée |
+| `/infoarbo/diversite` | Composition par arrondissement et comparaison de la diversité |
+| `/infoarbo/terrain` | Recherche d’arbres et préparation d’un déplacement d’élagage |
 | `/infoarbo/ressources/<nom>` | Page de la ressource et aperçu si le format le permet |
 | `/infoarbo/telecharger/<nom>` | Fichier à télécharger |
 | `/infoarbo/image/<nom>` | Graphique PNG intégré |
@@ -192,3 +204,7 @@ Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LIS
 ### Tests
 
 Depuis `infoarbo/`, lance `just test` après `just deps`. Si les outils système et DuckDB sont déjà disponibles, `just pre-tests` suffit pour installer les bibliothèques Python de la suite dans `venv/`. La suite pytest utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne après l’installation des dépendances.
+
+`just test` exécute les tests unitaires, d’intégration et fonctionnels. Après `just deps`, lance `just pre-tests-e2e` une fois pour installer Playwright et Chromium, puis `just test-e2e`. Ces tests publient un relevé synthétique dans un dossier temporaire, démarrent un serveur Flask local et parcourent le mode terrain en format mobile et ordinateur. L’appel à Google Maps est simulé. [Tests pytest avec Playwright](https://playwright.dev/python/docs/test-runners)
+
+Pour valider les pages du catalogue et les téléchargements par HTTP sur une instance CKAN déjà publiée, lance `just test-ckan URL`. La même vérification HTTP peut être lancée sur l’aperçu Flask local, par exemple avec `just test-ckan http://127.0.0.1:5000`.

@@ -1,0 +1,178 @@
+import csv
+from datetime import datetime, timezone
+from io import BytesIO
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from ckanext.infoarbo import terrain
+from ckanext.infoarbo.local import creer_app
+
+
+@pytest.fixture
+def portail_terrain(tmp_path):
+    arbres = tmp_path / "arbres.csv"
+    with arbres.open("w", encoding="utf-8", newline="") as fichier:
+        champs = (*terrain.CHAMPS_ARBRE, "sha256", "capture", "latitude", "longitude")
+        ecrivain = csv.DictWriter(fichier, champs)
+        ecrivain.writeheader()
+        for arbre in (
+            {"numero": 42, "essence": "Érable argenté", "civique": "0012", "rue": "Rue de l’Église",
+             "arrondissement": "Verdun", "type_releve": "R", "localisation": "Devant le 12", "dhp": "32",
+             "releve": "2022-06-01", "stationnement_jour": "MA", "latitude": "45.4590", "longitude": "-73.5700"},
+            {"numero": 42, "essence": "Chêne rouge", "parc": "Parc du quartier",
+             "arrondissement": "Lachine", "type_releve": "H", "latitude": "45.44", "longitude": "-73.65"},
+            {"numero": 75, "essence": "Orme d’Amérique", "civique": "16", "rue": "Rue de l’Église",
+             "arrondissement": "Verdun"},
+        ):
+            ecrivain.writerow({"sha256": "a" * 64, "capture": "2026-12-07 20:24", **arbre})
+    adresses = tmp_path / "adresses.csv"
+    adresses.write_text(
+        "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
+        "12,12,X,rue,de l',Église,45.45905,-73.57002\n"
+        "14,18,X,rue,de l',Église,45.4592,-73.57\n",
+        encoding="utf-8",
+    )
+    resultats = tmp_path / "publication test"
+    resultats.mkdir()
+    index = resultats / terrain.INDEX_TERRAIN
+    terrain.produire_index(arbres, adresses, index)
+    return creer_app(resultats, tmp_path, tmp_path).test_client(), index
+
+
+@pytest.mark.parametrize(("q", "attendus", "civique", "voisins"), (
+    ("#00042", ["Érable argenté", "Chêne rouge"], None, False),
+    ("12, rue de l'eglise, Montreal, QC", ["Érable argenté"], "0012", False),
+    ("14 Église", ["Érable argenté"], "14–18", True),
+    ("16, rue de l’Église", ["Orme d’Amérique"], "16", False),
+    ("15 Église", [], None, False),
+    ("Introuvable", [], None, False),
+))
+def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins):
+    _, index = portail_terrain
+    vue = terrain.rechercher(index, q, "")
+    assert [arbre["essence"] for arbre in vue["arbres"]] == attendus
+    assert (vue["lieu"] or {}).get("civique") == civique
+    assert vue["voisins"] == voisins
+
+
+def test_vue_de_terrain_et_liens(portail_terrain):
+    client, _ = portail_terrain
+    assert 'href="/infoarbo/terrain">Mode terrain' in client.get("/infoarbo/").get_data(as_text=True)
+    resultats = client.get("/infoarbo/terrain", query_string={"q": "42"}).get_data(as_text=True)
+    assert "Itinéraire Google Maps" not in resultats
+    assert "Arbre de rue" in resultats and "Arbre hors rue" in resultats
+    reponse = client.get("/infoarbo/terrain", query_string={
+        "q": "42", "selection": f"{'a' * 64}:1", "distance": "12,5", "consommation": "16",
+        "prix": "1,65", "aller_retour": "1", "action": "carburant",
+    })
+    assert reponse.status_code == 200
+    for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "6,60 $ CA", "4,00 L", "2022-06-01",
+                  "origin=6960+avenue+Darlington", "map_action=pano", 'name="aller_retour" value="1" checked'):
+        assert texte in reponse.get_data(as_text=True)
+    parc = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:2"}).get_data(as_text=True)
+    assert "Parc du quartier" in parc and "destination=45.440000%2C-73.650000" in parc
+    assert client.get("/infoarbo/telecharger/.terrain.sqlite3").status_code == 404
+
+
+@pytest.mark.parametrize(("publie", "message"), (
+    (True, "Aucun arbre ni aucune adresse officielle ne correspond"),
+    (False, "La recherche sera disponible après la prochaine publication du relevé arboricole"),
+))
+def test_vue_terrain_sans_correspondance_ou_sans_publication(portail_terrain, publie, message):
+    client, index = portail_terrain
+    if not publie:
+        index.unlink()
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "999999"})
+    assert reponse.status_code == 200
+    page = reponse.get_data(as_text=True)
+    assert message in page
+    assert 'name="q" type="search" value="999999"' in page
+    assert "Itinéraire Google Maps" not in page
+
+
+def test_distance_utilise_le_point_de_l_adresse_si_necessaire(portail_terrain, monkeypatch):
+    client, _ = portail_terrain
+    monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
+    requetes = []
+
+    def repondre(requete, timeout):
+        requetes.append(requete.full_url)
+        return BytesIO(b'{"code":"Ok","routes":[{"distance":12560}]}')
+
+    monkeypatch.setattr(terrain, "urlopen", repondre)
+    page = client.get("/infoarbo/terrain", query_string={"q": "75", "action": "distance"}).get_data(as_text=True)
+    assert "Coordonnées de l’adresse" in page and 'name="distance" value="12.56"' in page
+    assert requetes == ["https://osrm.example/route/v1/driving/-73.632465,45.510334;-73.570000,45.459200?overview=false"]
+
+
+@pytest.mark.parametrize("reponse_osrm", [None, b'{"code":"NoRoute","routes":[]}', b"reponse non JSON"])
+def test_cout_reste_calculable_si_osrm_echoue(portail_terrain, monkeypatch, reponse_osrm):
+    client, _ = portail_terrain
+    monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
+
+    def simuler_osrm(requete, timeout):
+        if reponse_osrm is None:
+            raise TimeoutError
+        return BytesIO(reponse_osrm)
+
+    monkeypatch.setattr(terrain, "urlopen", simuler_osrm)
+    parametres = {"q": "75", "distance": "10", "consommation": "10", "prix": "1,65"}
+    reponse = client.get("/infoarbo/terrain", query_string={**parametres, "action": "distance"})
+    assert reponse.status_code == 200
+    page = reponse.get_data(as_text=True)
+    assert 'role="alert">Distance routière indisponible' in page
+    assert 'name="distance" value="10"' in page
+    assert "1,65 $ CA" in page
+
+    reponse = client.get("/infoarbo/terrain", query_string={**parametres, "action": "carburant"})
+    assert "1,65 $ CA" in reponse.get_data(as_text=True)
+
+
+@pytest.mark.parametrize(("civique", "rue", "point", "destination"), (
+    ("12", "Rue de l’Église", (45.459, -73.57), "12 Rue de l’Église, Montréal, QC"),
+    ("12", "Rue de l’Église", None, "12 Rue de l’Église, Montréal, QC"),
+    ("", "", (45.44, -73.65), "45.440000,-73.650000"),
+    ("", "", None, None),
+))
+def test_liens_navigation_selon_la_localisation(civique, rue, point, destination):
+    liens = terrain.liens_navigation({"civique": civique, "rue": rue, "coordonnees": point})
+    if destination is None:
+        assert liens == {}
+    else:
+        trajet = urlsplit(liens["trajet"])
+        assert (trajet.scheme, trajet.netloc, trajet.path) == ("https", "www.google.com", "/maps/dir/")
+        assert parse_qs(trajet.query) == {"api": ["1"], "origin": ["6960 avenue Darlington, Montréal, QC"],
+                                          "destination": [destination], "travelmode": ["driving"]}
+        assert ("panorama" in liens) == (point is not None)
+        assert ("point" in liens) == (point is not None)
+
+
+@pytest.mark.parametrize(("distance", "consommation", "prix", "retour", "attendu"), (
+    ("12,5", "15.5", "1,649", False, ["1,94", "3,19"]),
+    ("10", "10", "1.655", True, ["2,00", "3,31"]),
+    ("0", "10", "1.65", False, ["0,00", "0,00"]),
+    ("-1", "15", "1.65", False, None),
+    ("NaN", "15", "1.65", False, None),
+    ("10", "0", "1.65", False, None),
+    ("10", "15", "0", False, None),
+    ("", "15", "1.65", False, None),
+))
+def test_calcul_carburant(distance, consommation, prix, retour, attendu):
+    assert terrain.calculer_carburant(distance, consommation, prix, retour) == attendu
+
+
+def test_entraves_proches_en_cours(tmp_path):
+    chemin = tmp_path / terrain.FICHIER_ENTRAVES
+    chemin.write_text(
+        "latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
+        "45.459,-73.5701,Rue de l’Église,Excavation,OCC-1,2026-12-01T00:00:00Z,2026-12-15T00:00:00Z\n"
+        "45.459,-73.5701,Ancien permis,Excavation,OCC-2,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z\n"
+        "45.49,-73.57,Trop loin,Excavation,OCC-3,2026-12-01T00:00:00Z,2026-12-17T00:00:00Z\n"
+        "45.459,-73.5701,Ligne tronquée,Excavation,OCC-4,2026-12-01T00:00:00Z\n",
+        encoding="utf-8",
+    )
+    maintenant = datetime(2026, 12, 13, tzinfo=timezone.utc)
+    travaux = terrain.entraves_proches(chemin, (45.459, -73.57), maintenant)
+    assert travaux["entraves"] == [{"distance": 8, "rue": "Rue de l’Église", "motif": "Excavation",
+                                   "permis": "OCC-1", "fin": "2026-12-14"}]

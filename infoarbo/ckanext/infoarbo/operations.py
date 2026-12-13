@@ -93,6 +93,7 @@ def prendre_capture(donnees, urls, capture_utc):
 
 def publier_catalogue(donnees, destination):
     from .cartographie import produire_cartes
+    from .terrain import INDEX_TERRAIN, produire_index
 
     with verrouiller(destination), TemporaryDirectory(prefix=".publication.", dir=destination) as dossier:
         temporaire = Path(dossier)
@@ -113,9 +114,13 @@ def publier_catalogue(donnees, destination):
         subprocess.run(["duckdb", "-readonly", "-batch", "-bail", "-f", "analyses.sql", base],
                        env=environnement_outils(INFOARBO_ANALYSES_DEST=str(temporaire)), check=True)
         produire_cartes(donnees, temporaire)
+        arbres_terrain = temporaire / ".arbres-terrain.csv"
+        produire_index(arbres_terrain, donnees / "adresses.csv", temporaire / INDEX_TERRAIN)
+        arbres_terrain.unlink()
         for fichier in temporaire.iterdir():
             if fichier.suffix in {".csv", ".json", ".png"}:
                 fichier.replace(destination / fichier.name)
         subprocess.run([sys.executable, "siglenom.py", "installer", temporaire / "siglenom", destination / "siglenom"],
                        check=True)
+        (temporaire / INDEX_TERRAIN).replace(destination / INDEX_TERRAIN)
     return destination

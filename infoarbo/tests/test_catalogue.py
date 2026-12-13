@@ -279,10 +279,72 @@ def test_cartes_et_exports_accessibles_depuis_le_catalogue(portail):
     page = client.get("/infoarbo/cartes").get_data(as_text=True)
     assert 'data-carte-arbres="/infoarbo/telecharger/carte-arbres.json"' in page
     assert 'data-carte-canopee="/infoarbo/telecharger/carte-canopee.json"' in page
+    assert 'id="carte-osm-arbres" data-carte-osm' in page
+    assert 'data-agrandir-carte aria-controls="carte-osm-arbres" aria-expanded="false">Agrandir la carte' in page
     assert 'src="/infoarbo/assets/leaflet/leaflet.js"' in page
     assert 'href="/infoarbo/assets/leaflet/leaflet.css"' in page
     assert client.get("/infoarbo/assets/leaflet/leaflet.js").status_code == 200
     assert client.get("/infoarbo/ressources/diversite-par-arrondissement.csv").status_code == 200
+
+
+def test_diversite_requiert_les_deux_exports(portail):
+    client, resultats, *_ = portail
+    (resultats / "diversite-par-arrondissement.csv").write_text("capture_utc,arrondissement\n", encoding="utf-8")
+    assert client.get("/infoarbo/diversite").status_code == 404
+    assert 'href="/infoarbo/diversite"' not in client.get("/infoarbo/").get_data(as_text=True)
+
+    (resultats / "composition-taxonomique.csv").write_text("capture_utc,arrondissement\n", encoding="utf-8")
+    reponse = client.get("/infoarbo/diversite")
+    assert reponse.status_code == 200
+    assert "Aucune donnée de diversité disponible" in reponse.get_data(as_text=True)
+
+
+@pytest.mark.parametrize("parametres, selection, indicateur, ordre, valeur", [
+    ({}, "Lachine", "effective", ("Lachine", "Verdun"), "6,5"),
+    ({"arrondissement": "Verdun", "mesure": "richesse"}, "Verdun", "richesse", ("Verdun", "Lachine"), "14"),
+    ({"arrondissement": "Inconnu", "mesure": "autre"}, "Lachine", "effective", ("Lachine", "Verdun"), "6,5"),
+])
+def test_graphiques_de_diversite(portail, parametres, selection, indicateur, ordre, valeur):
+    client, resultats, *_ = portail
+    (resultats / "diversite-par-arrondissement.csv").write_text(
+        "capture_utc,arrondissement,arbres_classes_genre,nombre_de_genres,diversite_genres,"
+        "arbres_classes_essence,nombre_d_essences,diversite_essences\n"
+        "recente,Lachine,100,9,3.2,80,9,6.5\n"
+        "recente,Verdun,60,6,2.3,40,14,5.1\n", encoding="utf-8",
+    )
+    (resultats / "composition-taxonomique.csv").write_text(
+        "capture_utc,arrondissement,niveau,rang,prefixe,nom_exemple,arbres\n"
+        "ancienne,Lachine,Genre,1,XX,Autre capture,100\n"
+        "recente,Lachine,Essence,1,ACSA,Érable argenté,40\n"
+        "recente,Verdun,Genre,1,UL,Orme,15\n"
+        + "".join(
+            f"recente,Lachine,Genre,{rang},A{lettre},Genre {rang},{20 if rang == 1 else 10}\n"
+            for rang, lettre in enumerate("BCDEFGHIJ", 1)
+        ), encoding="utf-8",
+    )
+
+    accueil = client.get("/infoarbo/").get_data(as_text=True)
+    assert 'href="/infoarbo/diversite">Diversité des genres et des essences' in accueil
+    reponse = client.get("/infoarbo/diversite", query_string=parametres)
+    assert reponse.status_code == 200
+    page = reponse.get_data(as_text=True)
+    composition, comparaison = page.split('id="comparaison"', 1)
+    assert f'value="{selection}" selected' in composition
+    assert f'name="mesure" value="{indicateur}"' in composition
+    assert f'value="{indicateur}" selected' in comparaison
+    assert f'name="arrondissement" value="{selection}"' in comparaison
+    assert comparaison.index(f"<dt>{ordre[0]}</dt>") < comparaison.index(f"<dt>{ordre[1]}</dt>")
+    assert f'class="ia-diversite-valeur">{valeur}</span>' in comparaison
+    assert 'aria-label="Genres"' in comparaison and 'aria-label="Essences"' in comparaison
+    assert "Autre capture" not in composition
+    if selection == "Lachine":
+        assert "Érable argenté" in composition and 'class="ia-diversite-valeur">50 %</span>' in composition
+        assert "Autres catégories" in composition and 'class="ia-diversite-valeur">10 %</span>' in composition
+        assert "Genre 8" in composition and "Genre 9" not in composition
+        assert "Orme" not in composition
+    else:
+        assert "Orme" in composition and 'class="ia-diversite-valeur">25 %</span>' in composition
+        assert "Érable argenté" not in composition
 
 
 def test_image_diffusee_avec_requetes_conditionnelles(portail):

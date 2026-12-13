@@ -38,12 +38,17 @@ installer_python() {
 }
 
 geographie=('shapely>=2.1,<3' 'pyproj>=3,<4' 'ijson>=3,<4')
+tests_python=(openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}")
 case "$1" in
     graphiques) installer_python ;;
-    tests) installer_python openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}" ;;
+    tests) installer_python "${tests_python[@]}" ;;
+    tests-e2e)
+        installer_python "${tests_python[@]}" 'pytest-playwright>=0.7,<1'
+        venv/bin/python3 -m playwright install chromium
+        ;;
     complet)
         installer_systeme
-        installer_python openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}" -e .
+        installer_python "${tests_python[@]}" -e .
         if ! command -v duckdb >/dev/null; then
             venv/bin/python3 -m pip install duckdb-cli
         fi

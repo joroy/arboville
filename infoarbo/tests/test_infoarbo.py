@@ -17,6 +17,7 @@ import numpy as np
 from openpyxl import load_workbook
 import pytest
 
+from ckanext.infoarbo import terrain
 from graphiques import draw_arbres_recenses, draw_dhp, read_latest_capture, smooth_dhp
 import siglenom
 
@@ -45,7 +46,8 @@ class TestInfoArbo:
     def workspace(self, tmp_path):
         self.root = tmp_path
         for filename in ("justfile", "schema.sql", "ingest.sql", "ckanext/infoarbo/__init__.py",
-                         "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py", "ckanext/infoarbo/cartographie.py"):
+                         "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py", "ckanext/infoarbo/cartographie.py",
+                         "ckanext/infoarbo/terrain.py", "ckanext/infoarbo/apercu.py"):
             destination = self.root / filename
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(PROJECT / filename, destination)
@@ -726,11 +728,18 @@ class TestInfoArbo:
                                  "Essence_latin": "Acer saccharum", "Essence_fr": "Érable à sucre",
                                  "Date_Plantation": "2004-06-10", "Arbre_remarquable": "O", "NOM_PARC": "LaSalle",
                                  "Rue": "Saint-Joseph", "No_civique": "0012", "Longitude": -73.67, "Latitude": 45.43})
+        self.archive("20231201T120000000000000", inventory_csv(
+            {"ARROND": 24, "ARROND_NOM": "Lachine", "EMP_NO": 718, "Sigle": "QURU", "DHP": 60},
+        ))
         capture = self.archive("20240101T120000000000000", contenu)
         donnees = self.root / "données locales"
         (self.root / "data").rename(donnees)
         (donnees / "arbres-publics.csv").write_bytes(contenu)
         (donnees / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nLachine,LAC\n", encoding="utf-8")
+        (donnees / "adresses.csv").write_text(
+            "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
+            "12,12,X,boulevard,,Saint-Joseph,45.43001,-73.67\n", encoding="utf-8",
+        )
         destination = self.root / "publication locale"
         commande = ("just", "--set", "DATA_DIR", str(donnees), "--set", "PUBLICATION_DIR", str(destination), "publier")
 
@@ -744,10 +753,23 @@ class TestInfoArbo:
         assert carte["points"] == [[-73.67, 45.43, 0, 0, 0, 30, 2004, 1, 0, 0, "0012"]]
         assert carte["taxons"] == [["ACSAQ", "Acer saccharum", "Érable à sucre"]]
         assert carte["parcs"] == ["LaSalle"]
+        index = destination / terrain.INDEX_TERRAIN
+        vue = terrain.rechercher(index, "12 Saint-Joseph", "")
+        assert vue["capture"] == "2024-01-01 07:00"
+        assert [arbre["essence"] for arbre in vue["arbres"]] == ["Érable à sucre"]
+        assert vue["adresses"][0]["rue"] == "boulevard Saint-Joseph"
+        assert not terrain.rechercher(index, "718", "")["arbres"]
+        assert not (destination / ".arbres-terrain.csv").exists()
         assert not (destination / "infoarbo.duckdb").exists()
 
+        self.command(*commande)
+        index_republie = terrain.rechercher(index, "12 Saint-Joseph", "")
+        assert index_republie["arbres"] == vue["arbres"]
+        assert index_republie["adresses"] == vue["adresses"]
+        index_valide = index.read_bytes()
         (donnees / "snapshots" / capture.name).write_text("capture modifiée", encoding="utf-8")
         self.command(*commande, succeeds=False)
+        assert index.read_bytes() == index_valide
         assert pdf.read_bytes() == b"%PDF-1.7"
         assert list(destination.glob(".publication.*")) == []
 

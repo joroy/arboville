@@ -1,0 +1,144 @@
+import csv
+import hashlib
+from pathlib import Path
+import subprocess
+from threading import Thread
+from urllib.parse import parse_qs, urlsplit
+
+from playwright.sync_api import expect
+import pytest
+from werkzeug.serving import make_server
+
+from ckanext.infoarbo.local import creer_app
+
+
+PROJET = Path(__file__).resolve().parents[1]
+COLONNES_MUNICIPALES = (
+    "INV_TYPE EMP_NO ARROND ARROND_NOM Rue Rue_cote No_civique Emplacement "
+    "Sigle Essence_latin Essence_fr Essence_ang DHP Date_Releve Date_Plantation "
+    "LOCALISATION Localisation_code CODE_PARC NOM_PARC Rue_de Rue_a Distance_pave "
+    "Distance_ligne_rue Stationnement_jour Stationnement_heure District "
+    "Arbre_remarquable Code_secteur Nom_secteur Coord_X Coord_Y Longitude Latitude"
+).split()
+
+
+@pytest.fixture(scope="session")
+def base_url(tmp_path_factory):
+    travail = tmp_path_factory.mktemp("site-terrain")
+    donnees = travail / "data"
+    captures = donnees / "snapshots"
+    captures.mkdir(parents=True)
+    resultats = travail / "publication"
+    releve = donnees / "arbres-publics.csv"
+    with releve.open("w", encoding="utf-8", newline="") as fichier:
+        ecrivain = csv.DictWriter(fichier, COLONNES_MUNICIPALES)
+        ecrivain.writeheader()
+        ecrivain.writerows((
+            {"EMP_NO": 42, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R", "Rue": "Rue de l’Église",
+             "No_civique": "12", "LOCALISATION": "Devant le 12", "Sigle": "ACSA", "Essence_fr": "Érable argenté",
+             "Essence_latin": "Acer saccharinum", "DHP": 32, "Date_Releve": "2022-06-01",
+             "Longitude": -73.57, "Latitude": 45.459},
+            {"EMP_NO": 42, "ARROND": 24, "ARROND_NOM": "Lachine", "INV_TYPE": "H", "NOM_PARC": "Parc du quartier",
+             "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
+             "DHP": 44, "Longitude": -73.65, "Latitude": 45.44},
+        ))
+    contenu = releve.read_bytes()
+    empreinte = hashlib.sha256(contenu).hexdigest()
+    (captures / f"arbres-publics-20261208T012435000000000Z-{empreinte}.csv").write_bytes(contenu)
+    (donnees / "liste-arrondissements.csv").write_text(
+        "Nom officiel,Acronyme\nVerdun,VER\nLachine,LAC\n", encoding="utf-8",
+    )
+    (donnees / "adresses.csv").write_text(
+        "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
+        "12,12,X,rue,de l',Église,45.4590,-73.57002\n"
+        "14,14,X,rue,de l',Église,45.4593,-73.57002\n"
+        "14,14,X,place,de l',Église,45.496,-73.611\n",
+        encoding="utf-8",
+    )
+    (donnees / "entraves-travaux-en-cours.csv").write_text(
+        "latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
+        "45.4593,-73.57003,Rue de l’Église,Excavation,OCC-TEST,2020-01-01T00:00:00Z,2099-01-01T00:00:00Z\n",
+        encoding="utf-8",
+    )
+    publication = subprocess.run(
+        ["just", "--set", "DATA_DIR", str(donnees), "--set", "PUBLICATION_DIR", str(resultats), "publier"],
+        cwd=PROJET, capture_output=True, text=True, timeout=60,
+    )
+    assert publication.returncode == 0, publication.stdout + publication.stderr
+
+    serveur = make_server("127.0.0.1", 0, creer_app(resultats, donnees, PROJET / "references"), threaded=True)
+    fil = Thread(target=serveur.serve_forever, daemon=True)
+    fil.start()
+    try:
+        yield f"http://127.0.0.1:{serveur.server_port}"
+    finally:
+        serveur.shutdown()
+        fil.join(timeout=5)
+        serveur.server_close()
+
+
+@pytest.mark.parametrize("largeur", (390, 1280), ids=("mobile", "ordinateur"))
+def test_selection_et_preparation_du_trajet(page, largeur):
+    page.set_viewport_size({"width": largeur, "height": 860})
+    page.goto("/infoarbo/")
+    page.get_by_role("link", name="Mode terrain").click()
+    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("42")
+    page.get_by_role("button", name="Rechercher").click()
+    expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
+    page.get_by_role("link", name="Érable argenté · nº 42").click()
+
+    expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
+    expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
+    expect(page.get_by_text("Capture arboricole du 2026-12-07 20:24, heure de Montréal.")).to_be_visible()
+
+    lien = page.get_by_role("link", name="Voir dans Street View")
+    panorama = urlsplit(lien.get_attribute("href"))
+    assert panorama.netloc == "www.google.com"
+    assert parse_qs(panorama.query)["viewpoint"] == ["45.459000,-73.570000"]
+
+    page.context.route("https://www.google.com/maps/**", lambda route: route.fulfill(
+        content_type="text/plain; charset=utf-8", body="Itinéraire de test",
+    ))
+    with page.expect_popup() as ouverture:
+        page.get_by_role("link", name="Itinéraire Google Maps").click()
+    trajet = ouverture.value
+    expect(trajet.get_by_text("Itinéraire de test")).to_be_visible()
+    parametres = parse_qs(urlsplit(trajet.url).query)
+    assert parametres["origin"] == ["6960 avenue Darlington, Montréal, QC"]
+    assert parametres["destination"] == ["12 Rue de l’Église, Montréal, QC"]
+    assert parametres["travelmode"] == ["driving"]
+    trajet.close()
+
+    page.get_by_label("Distance routière à l’aller (km)").fill("12,5")
+    page.get_by_label("Consommation du véhicule (L/100 km)").fill("16")
+    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
+    page.get_by_role("checkbox", name="Inclure le retour").check()
+    page.get_by_role("button", name="Estimer le coût").click()
+    expect(page.get_by_role("status")).to_have_text("6,60 $ CA · 4,00 L pour l’aller-retour.")
+    expect(page.get_by_role("checkbox", name="Inclure le retour")).to_be_checked()
+    assert page.evaluate("document.documentElement.scrollWidth") == largeur
+
+
+def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
+    page.goto("/infoarbo/terrain")
+    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
+    page.get_by_role("button", name="Rechercher").click()
+    expect(page.get_by_role("link", name="14 place de l'Église")).to_be_visible()
+    page.get_by_role("link", name="14 rue de l'Église").click()
+    expect(page.get_by_role("heading", name="Arbres à proximité")).to_be_visible()
+    expect(page.get_by_role("heading", name="14 rue de l'Église")).to_be_visible()
+    expect(page.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
+    expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_be_visible()
+
+    page.get_by_role("link", name="Érable argenté · nº 42").click()
+    expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
+    expect(page.get_by_text("Coordonnées de l’arbre · 45.459000, -73.570000")).to_be_visible()
+    page.get_by_label("Distance routière à l’aller (km)").fill("10")
+    page.get_by_label("Consommation du véhicule (L/100 km)").fill("10")
+    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
+    page.get_by_role("button", name="Estimer le coût").click()
+    expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
+    expect(page.get_by_role("status")).to_have_text("1,65 $ CA · 1,00 L pour l’aller.")
+    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("999999")
+    page.get_by_role("button", name="Rechercher").click()
+    expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")

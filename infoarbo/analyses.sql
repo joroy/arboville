@@ -4,6 +4,21 @@ CREATE TEMP VIEW derniere_capture AS
 SELECT sha256, capture_utc, timezone('America/Toronto', capture_utc)::DATE AS jour
 FROM captures ORDER BY capture_utc DESC, chemin DESC LIMIT 1;
 
+COPY (
+    SELECT sha256, strftime(timezone('America/Toronto', capture_utc), '%Y-%m-%d %H:%M') AS capture,
+           EMP_NO AS numero, INV_TYPE AS type_releve, ARROND_NOM AS arrondissement, Rue AS rue, No_civique AS civique,
+           Rue_cote AS cote, Emplacement AS emplacement, LOCALISATION AS localisation, Localisation_code AS repere,
+           Rue_de AS rue_de, Rue_a AS rue_a, NOM_PARC AS parc, CODE_PARC AS code_parc, Nom_secteur AS secteur,
+           Sigle AS sigle, Essence_fr AS essence, Essence_latin AS latin,
+           CASE WHEN isfinite(DHP) AND DHP > 0 THEN DHP END AS dhp,
+           Date_Releve::DATE AS releve, Date_Plantation::DATE AS plantation,
+           Distance_pave AS distance_pave, Distance_ligne_rue AS distance_rue,
+           Stationnement_jour AS stationnement_jour, Stationnement_heure AS stationnement_heure,
+           Arbre_remarquable AS remarquable, Longitude AS longitude, Latitude AS latitude
+    FROM inventaire JOIN derniere_capture USING (sha256)
+    ORDER BY ARROND, EMP_NO, Rue, No_civique, Latitude, Longitude, Sigle, Date_Releve, LOCALISATION
+) TO (getenv('INFOARBO_ANALYSES_DEST') || '/.arbres-terrain.csv') (HEADER, FORMAT CSV);
+
 CREATE TEMP VIEW arbres_actuels AS
 SELECT capture_utc, jour, trim(ARROND_NOM) AS arrondissement,
        upper(trim(Sigle)) AS code, nullif(trim(Essence_fr), '') AS essence_fr,

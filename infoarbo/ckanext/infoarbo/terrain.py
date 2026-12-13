@@ -1,0 +1,271 @@
+from contextlib import closing
+import csv
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+from itertools import chain
+import json
+from math import cos, hypot, isfinite, radians
+import re
+import sqlite3
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+from .apercu import normaliser
+
+
+INDEX_TERRAIN = ".terrain.sqlite3"
+FICHIER_ENTRAVES = "entraves-travaux-en-cours.csv"
+MONTREAL = ZoneInfo("America/Toronto")
+DEPART = "6960 avenue Darlington, Montréal, QC"
+COORDONNEES_DEPART = (45.510334, -73.632465)
+RAYON_ARBRES = 100
+RAYON_ENTRAVES = 300
+MAX_RESULTATS = 24
+CHAMPS_ARBRE = (
+    "numero", "type_releve", "arrondissement", "rue", "civique", "cote", "emplacement", "localisation", "repere",
+    "rue_de", "rue_a", "parc", "code_parc", "secteur", "sigle", "essence", "latin", "dhp", "releve", "plantation", "distance_pave",
+    "distance_rue", "stationnement_jour", "stationnement_heure", "remarquable",
+)
+GENERIQUE = re.compile(
+    r"^(?:rue|avenue|ave?|boulevard|boul|blvd|chemin|ch|place|pl|croissant|cres|allee|route|"
+    r"autoroute|terrasse|carre|montee|impasse|cours|promenade|ruelle|square) "
+)
+PARTICULE = re.compile(r"^(?:de la |de l |de |du |des |d |l )")
+VILLE = re.compile(r"\s+montreal(?:\s+(?:qc|quebec|canada))*$")
+ORIENTATIONS = {"e": "est", "o": "ouest", "w": "ouest", "n": "nord", "s": "sud"}
+
+
+def cle_civique(texte):
+    return texte.strip().lstrip("0").casefold()
+
+
+def cle_rue(texte):
+    nettoye = " ".join(re.findall(r"[a-z0-9]+", normaliser(texte)))
+    nettoye = VILLE.sub("", nettoye)
+    nettoye = PARTICULE.sub("", GENERIQUE.sub("", nettoye))
+    nom, _, fin = nettoye.rpartition(" ")
+    return f"{nom} {ORIENTATIONS[fin]}" if nom and fin in ORIENTATIONS else nettoye
+
+
+def coordonnees(latitude, longitude):
+    try:
+        lat, lon = float(latitude), float(longitude)
+    except (ValueError, TypeError):
+        return None
+    if 44 <= lat <= 47 and -75 <= lon <= -72:
+        return lat, lon
+    return None
+
+
+def rang_civique(numero):
+    correspondance = re.match(r"[0-9]{1,7}", numero)
+    return int(correspondance[0]) if correspondance else None
+
+
+def lire_adresses(chemin):
+    with chemin.open(encoding="utf-8-sig", newline="") as source:
+        for ligne in csv.DictReader(source):
+            numero = ligne["ADDR_DE"].strip()
+            fin = ligne["ADDR_A"].strip()
+            orientation = ORIENTATIONS.get(ligne["ORIENTATION"].casefold(), "")
+            generique = ligne["GENERIQUE"].strip()
+            lien, nom = ligne["LIEN"].strip(), ligne["SPECIFIQUE"].strip()
+            nom = lien + ("" if lien.endswith("'") or not lien else " ") + nom
+            rue = " ".join(partie for partie in (generique, nom, orientation) if partie)
+            point = coordonnees(ligne["LATITUDE"], ligne["LONGITUDE"])
+            if point and numero and nom:
+                debut_rang, fin_rang = rang_civique(numero), rang_civique(fin)
+                yield (cle_rue(rue), cle_civique(numero), cle_civique(fin), debut_rang, fin_rang,
+                       numero if not fin or fin == numero else f"{numero}–{fin}", rue, *point)
+
+
+def produire_index(arbres, adresses, chemin):
+    colonnes = ", ".join(CHAMPS_ARBRE)
+    with closing(sqlite3.connect(chemin)) as base, base:
+        base.executescript(f"""
+            CREATE TABLE metadonnees (empreinte TEXT, capture TEXT);
+            CREATE TABLE arbres ({colonnes}, cle_rue TEXT, cle_civique TEXT, latitude REAL, longitude REAL);
+            CREATE TABLE adresses (
+                cle_rue TEXT, cle_debut TEXT, cle_fin TEXT, debut INTEGER, fin INTEGER,
+                civique TEXT, rue TEXT, latitude REAL, longitude REAL
+            );
+        """)
+        with arbres.open(encoding="utf-8", newline="") as source:
+            lecteur = csv.DictReader(source)
+            premiere = next(lecteur)
+
+            def lignes():
+                for ligne in chain((premiere,), lecteur):
+                    arbre = [ligne[champ].strip() for champ in CHAMPS_ARBRE]
+                    point = coordonnees(ligne["latitude"], ligne["longitude"]) or (None, None)
+                    yield (*arbre, cle_rue(ligne["rue"]), cle_civique(ligne["civique"]), *point)
+
+            base.execute("INSERT INTO metadonnees VALUES (?, ?)", (premiere["sha256"], premiere["capture"]))
+            base.executemany(f"INSERT INTO arbres VALUES ({', '.join('?' for _ in range(len(CHAMPS_ARBRE) + 4))})",
+                             lignes())
+        if adresses.is_file():
+            base.executemany("INSERT INTO adresses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", lire_adresses(adresses))
+        base.execute("CREATE INDEX arbres_numero ON arbres (numero)")
+        base.execute("CREATE INDEX arbres_adresse ON arbres (cle_rue, cle_civique)")
+        base.execute("CREATE INDEX arbres_latitude ON arbres (latitude)")
+        base.execute("CREATE INDEX adresses_rue ON adresses (cle_rue)")
+
+
+def adresses_exactes(base, numero, rue):
+    numero = cle_civique(numero)
+    rang = rang_civique(numero) if numero.isdecimal() else None
+    return base.execute("""
+        SELECT rowid AS id, civique, rue, latitude, longitude FROM adresses
+        WHERE cle_rue = ? AND (
+            cle_debut = ? OR cle_fin = ?
+            OR (? BETWEEN debut AND fin AND debut % 2 = fin % 2 AND debut % 2 = ? % 2)
+        )
+        ORDER BY rue, civique, id LIMIT ?
+    """, (cle_rue(rue), numero, numero, rang, rang, MAX_RESULTATS)).fetchall()
+
+
+def facteur_longitude(latitude):
+    return 111_320 * cos(radians(latitude))
+
+
+def distance_metres(point, lat, lon):
+    return hypot(111_320 * (point[0] - lat), facteur_longitude(point[0]) * (point[1] - lon))
+
+
+def arbres_voisins(base, point):
+    lat, lon = point
+    delta_lat = RAYON_ARBRES / 111_320
+    delta_lon = RAYON_ARBRES / facteur_longitude(lat)
+    candidats = base.execute("""
+        SELECT rowid AS id, * FROM arbres
+        WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
+    """, (lat - delta_lat, lat + delta_lat, lon - delta_lon, lon + delta_lon))
+    voisins = []
+    for ligne in candidats:
+        distance = distance_metres(point, ligne["latitude"], ligne["longitude"])
+        if distance <= RAYON_ARBRES:
+            voisins.append((distance, dict(ligne)))
+    voisins.sort(key=lambda paire: (paire[0], paire[1]["id"]))
+    return [{**arbre, "distance": round(distance)} for distance, arbre in voisins[:MAX_RESULTATS]]
+
+
+def rechercher(chemin, recherche, selection, adresse_id=None):
+    with closing(sqlite3.connect(chemin.resolve().as_uri() + "?mode=ro", uri=True)) as base:
+        base.row_factory = sqlite3.Row
+        meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
+        arbres, adresses, voisins = [], [], []
+        correspondance = re.fullmatch(r"#?\s*([0-9]{1,18})", recherche)
+        if correspondance:
+            arbres = base.execute("""
+                SELECT rowid AS id, * FROM arbres WHERE numero = ? ORDER BY id LIMIT ?
+            """, (str(int(correspondance[1])), MAX_RESULTATS + 1)).fetchall()
+        else:
+            adresse = re.fullmatch(r"([0-9]{1,7}[a-zA-Z]?)[\s,]+(.+)", recherche)
+            if adresse and cle_rue(adresse[2]):
+                numero, rue = adresse.groups()
+                arbres = base.execute("""
+                    SELECT rowid AS id, * FROM arbres
+                    WHERE cle_rue = ? AND cle_civique = ? ORDER BY id LIMIT ?
+                """, (cle_rue(rue), cle_civique(numero), MAX_RESULTATS + 1)).fetchall()
+                adresses = adresses_exactes(base, numero, rue)
+        adresse_choisie = next((adresse for adresse in adresses if f"adresse:{adresse['id']}" == selection), None)
+        adresse_reference = adresse_choisie or next((adresse for adresse in adresses if adresse["id"] == adresse_id), None)
+        if adresse_reference is None and len(adresses) == 1:
+            adresse_reference = adresses[0]
+        if not arbres and adresse_reference is not None:
+            voisins = arbres_voisins(base, (adresse_reference["latitude"], adresse_reference["longitude"]))
+
+        arbres_affiches = [dict(arbre) for arbre in arbres[:MAX_RESULTATS]] or voisins
+        arbre_choisi = next((arbre for arbre in arbres_affiches if f"{meta['empreinte']}:{arbre['id']}" == selection), None)
+        if arbre_choisi is None and len(arbres) == 1 and adresse_choisie is None:
+            arbre_choisi = arbres_affiches[0]
+        if arbre_choisi is None:
+            adresse_choisie = adresse_reference
+
+        lieu = arbre_choisi or (dict(adresse_choisie) if adresse_choisie else None)
+        if lieu:
+            point = coordonnees(lieu["latitude"], lieu["longitude"])
+            if point is None and lieu["rue"] and lieu["civique"]:
+                reperes = adresses_exactes(base, lieu["civique"], lieu["rue"])
+                if len(reperes) == 1:
+                    point = reperes[0]["latitude"], reperes[0]["longitude"]
+                    lieu["coordonnees_adresse"] = True
+            lieu["coordonnees"] = point
+
+        return {"capture": meta["capture"], "empreinte": meta["empreinte"],
+                "adresse_voisine": adresse_reference["id"] if voisins else None,
+                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_affiches, "adresses": adresses,
+                "voisins": bool(voisins), "limite": len(arbres) > MAX_RESULTATS}
+
+
+def liens_navigation(lieu):
+    if not lieu:
+        return {}
+    point = lieu["coordonnees"]
+    adresse = f"{lieu['civique']} {lieu['rue']}, Montréal, QC" if lieu["civique"] and lieu["rue"] else None
+    if not point and not adresse:
+        return {}
+    destination = adresse or f"{point[0]:.6f},{point[1]:.6f}"
+    cartes = "https://www.google.com/maps/"
+    resultat = {"trajet": cartes + "dir/?" + urlencode({
+        "api": 1, "origin": DEPART, "destination": destination, "travelmode": "driving",
+    })}
+    if point:
+        repere = f"{point[0]:.6f},{point[1]:.6f}"
+        resultat["point"] = cartes + "search/?" + urlencode({"api": 1, "query": repere})
+        resultat["panorama"] = cartes + "@?" + urlencode({"api": 1, "map_action": "pano", "viewpoint": repere})
+    return resultat
+
+
+def entraves_proches(chemin, point, maintenant=None):
+    if not chemin or not point or not chemin.is_file():
+        return None
+    maintenant = maintenant or datetime.now(timezone.utc)
+    entraves = []
+    with chemin.open(encoding="utf-8-sig", newline="") as source:
+        date_source = datetime.fromtimestamp(chemin.stat().st_mtime, MONTREAL)
+        for ligne in csv.DictReader(source):
+            coord = coordonnees(ligne["latitude"], ligne["longitude"])
+            if not coord:
+                continue
+            distance = distance_metres(point, *coord)
+            if distance > RAYON_ENTRAVES:
+                continue
+            try:
+                debut = datetime.fromisoformat((ligne["duration_start_date"] or "").replace("Z", "+00:00"))
+                fin = datetime.fromisoformat((ligne["duration_end_date"] or "").replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if debut.tzinfo is not None and fin.tzinfo is not None and debut <= maintenant <= fin:
+                entraves.append({"distance": round(distance), "rue": ligne["occupancy_name"],
+                                 "motif": ligne["reason_category"], "permis": ligne["permit_permit_id"],
+                                 "fin": fin.astimezone(MONTREAL).strftime("%Y-%m-%d")})
+    entraves.sort(key=lambda entree: entree["distance"])
+    return {"date": date_source.strftime("%Y-%m-%d %H:%M"), "entraves": entraves[:8]}
+
+
+def distance_routiere(service, point):
+    lat, lon = COORDONNEES_DEPART
+    dest_lat, dest_lon = point
+    trajet = f"{lon:.6f},{lat:.6f};{dest_lon:.6f},{dest_lat:.6f}"
+    requete = Request(f"{service.rstrip('/')}/route/v1/driving/{trajet}?overview=false",
+                      headers={"User-Agent": "InfoArbo/0.1"})
+    with urlopen(requete, timeout=3) as reponse:
+        resultat = json.loads(reponse.read(64 * 1024))
+    distance = float(resultat["routes"][0]["distance"])
+    if resultat["code"] != "Ok" or not isfinite(distance) or distance < 0:
+        raise ValueError("Distance routière indisponible.")
+    return f"{distance / 1000:.3f}".rstrip("0").rstrip(".")
+
+
+def calculer_carburant(distance, consommation, prix, aller_retour):
+    valeurs = (distance, consommation, prix)
+    if not all(re.fullmatch(r"[0-9]{1,5}(?:[.,][0-9]{1,4})?", valeur) for valeur in valeurs):
+        return None
+    km, litres_cent, dollars_litre = (Decimal(valeur.replace(",", ".")) for valeur in valeurs)
+    if not litres_cent or not dollars_litre:
+        return None
+    litres = km * litres_cent * (2 if aller_retour else 1) / 100
+    return [str(valeur.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).replace(".", ",")
+            for valeur in (litres, litres * dollars_litre)]

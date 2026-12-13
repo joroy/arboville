@@ -1,0 +1,173 @@
+{% extends "infoarbo/page.html" %}
+
+{% macro adresse(lieu) -%}
+    {{ [lieu.civique, lieu.rue] | select | join(' ') }}
+{%- endmacro %}
+
+{% macro renseignement(libelle, valeur, unite='') %}
+    {% if valeur %}<div><dt>{{ libelle }}</dt><dd>{{ valeur }}{{ unite }}</dd></div>{% endif %}
+{% endmacro %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail ia-terrain">
+    <p><a href="{{ lien('infoarbo.accueil') }}">Retour au catalogue</a></p>
+    <h1>Mode terrain</h1>
+    <form class="ia-terrain-recherche" action="{{ lien('infoarbo.mode_terrain') }}" method="get" role="search">
+        <label for="terrain-recherche">Adresse ou numéro d’emplacement</label>
+        <input id="terrain-recherche" name="q" type="search" value="{{ recherche }}"
+               placeholder="Ex. 6960 avenue Darlington ou 158413" maxlength="150" required>
+        <button class="ia-bouton" type="submit">Rechercher</button>
+    </form>
+    {% if not disponible %}
+    <p>La recherche sera disponible après la prochaine publication du relevé arboricole.</p>
+    {% elif vue %}
+    {% if vue.arbres or vue.adresses %}
+    <p class="ia-terrain-source">Capture arboricole du {{ vue.capture }}, heure de Montréal.</p>
+    {% if vue.arbres | length > 1 or vue.adresses | length > 1 or (vue.adresses and vue.arbres) %}
+    <section aria-labelledby="terrain-resultats">
+        <h2 id="terrain-resultats">{{ 'Arbres à proximité' if vue.voisins else 'Résultats de recherche' }}</h2>
+        {% if vue.voisins %}
+        <p>Arbres géolocalisés à {{ rayon_arbres }} m ou moins de l’adresse officielle.</p>
+        {% endif %}
+        <ul class="ia-terrain-resultats">
+            {% for arbre in vue.arbres %}
+            <li>
+                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine) }}#destination">
+                    {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+                </a>
+                <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}{% if arbre.distance is defined %} · {{ arbre.distance }} m{% endif %}</span>
+            </li>
+            {% endfor %}
+            {% for lieu in vue.adresses %}
+            <li>
+                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ lieu.id) }}#destination">{{ adresse(lieu) }}</a>
+                <span>Adresse officielle</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% if vue.limite %}<p>Les 24 premiers arbres sont affichés. Affinez la recherche avec le numéro d’emplacement.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% else %}
+    <p role="status">Aucun arbre ni aucune adresse officielle ne correspond à la recherche.</p>
+    {% endif %}
+
+    {% if vue.lieu %}
+    {% set lieu = vue.lieu %}
+    {% set arbre = vue.arbre %}
+    <section id="destination" aria-labelledby="terrain-destination">
+        <h2 id="terrain-destination">
+            {% if arbre %}{{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+            {% else %}{{ adresse(lieu) }}{% endif %}
+        </h2>
+        {% if arbre %}
+        <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
+        {% else %}
+        <p>Adresse officielle de Montréal{% if not vue.arbres %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
+        {% endif %}
+        {% if liens %}
+        <div class="ia-terrain-actions">
+            <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps</a>
+            {% if liens.panorama %}<a href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
+            {% if liens.point %}<a href="{{ liens.point }}" target="_blank" rel="noopener noreferrer">Voir le point sur la carte</a>{% endif %}
+        </div>
+        {% else %}
+        <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>
+        {% endif %}
+        {% if lieu.coordonnees %}
+        <p class="ia-terrain-source">{{ 'Coordonnées de l’adresse' if not arbre or lieu.coordonnees_adresse else 'Coordonnées de l’arbre' }} · {{ '%.6f, %.6f' | format(*lieu.coordonnees) }}</p>
+        {% endif %}
+        {% if arbre %}
+        <dl class="ia-terrain-details">
+            {{ renseignement('Nom latin', arbre.latin) }}
+            {{ renseignement('Sigle de l’essence', arbre.sigle) }}
+            {{ renseignement('Diamètre à hauteur de poitrine', arbre.dhp, ' cm') }}
+            {% if arbre.dhp and arbre.dhp | float > 230 %}<div><dt>Diamètre à vérifier</dt><dd>Valeur supérieure à 230 cm</dd></div>{% endif %}
+            {{ renseignement('Date de mesure du DHP', arbre.releve) }}
+            {{ renseignement('Date de plantation', arbre.plantation) }}
+            {{ renseignement('Type d’emplacement', arbre.emplacement) }}
+            {{ renseignement('Repère de terrain', arbre.localisation) }}
+            {{ renseignement('Code de localisation', arbre.repere) }}
+            {{ renseignement('Côté de rue', {'N': 'Nord', 'S': 'Sud', 'E': 'Est', 'O': 'Ouest'}.get(arbre.cote, arbre.cote)) }}
+            {{ renseignement('Début du tronçon', arbre.rue_de) }}
+            {{ renseignement('Fin du tronçon', arbre.rue_a) }}
+            {{ renseignement('Parc', arbre.parc) }}
+            {{ renseignement('Code du parc', arbre.code_parc) }}
+            {{ renseignement('Secteur du parc', arbre.secteur) }}
+            {{ renseignement('Distance du pavé', arbre.distance_pave, ' m') }}
+            {{ renseignement('Distance de la ligne de rue', arbre.distance_rue, ' m') }}
+            {{ renseignement('Interdiction de stationnement, jours au relevé', {'L': 'Lundi', 'MA': 'Mardi', 'ME': 'Mercredi', 'J': 'Jeudi', 'V': 'Vendredi', 'S': 'Samedi', 'D': 'Dimanche', 'INTE': 'En tout temps'}.get(arbre.stationnement_jour, arbre.stationnement_jour)) }}
+            {{ renseignement('Interdiction de stationnement, heures au relevé', arbre.stationnement_heure) }}
+            {% if arbre.remarquable | upper == 'O' %}<div><dt>Arbre remarquable</dt><dd>Oui</dd></div>{% endif %}
+        </dl>
+        {% endif %}
+    </section>
+
+    {% if liens %}
+    <section class="ia-terrain-panneau" id="trajet" aria-labelledby="terrain-trajet">
+        <h2 id="terrain-trajet">Trajet et carburant</h2>
+        <p>Départ du {{ depart }}.</p>
+        <form action="{{ lien('infoarbo.mode_terrain') }}#trajet" method="get">
+            <input type="hidden" name="q" value="{{ recherche }}">
+            <input type="hidden" name="selection" value="{{ selection }}">
+            {% if vue.adresse_voisine %}<input type="hidden" name="adresse" value="{{ vue.adresse_voisine }}">{% endif %}
+            <div class="ia-terrain-champs">
+                <label>Distance routière à l’aller (km)
+                    <input type="text" inputmode="decimal" name="distance" value="{{ distance }}" maxlength="12" placeholder="Ex. 12,5">
+                </label>
+                <label>Consommation du véhicule (L/100 km)
+                    <input type="text" inputmode="decimal" name="consommation" value="{{ consommation }}" maxlength="12" placeholder="Ex. 15">
+                </label>
+                <label>Prix du carburant ($/L)
+                    <input type="text" inputmode="decimal" name="prix" value="{{ prix }}" maxlength="12" placeholder="Ex. 1,65">
+                </label>
+            </div>
+            <label class="ia-terrain-case"><input type="checkbox" name="aller_retour" value="1"{% if aller_retour %} checked{% endif %}> Inclure le retour</label>
+            <div class="ia-terrain-actions">
+                <button class="ia-bouton" type="submit" name="action" value="carburant">Estimer le coût</button>
+                {% if routage %}<button class="ia-bouton ia-bouton-secondaire" type="submit" name="action" value="distance">Calculer la distance routière</button>{% endif %}
+            </div>
+        </form>
+        {% if erreur %}<p role="alert">{{ erreur }}</p>{% endif %}
+        {% if distance_calculee %}<p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Elle peut différer du trajet Google Maps.</p>{% endif %}
+        {% if carburant %}
+        <p class="ia-terrain-cout" role="status"><strong>{{ carburant[1] }} $ CA</strong> · {{ carburant[0] }} L pour {{ 'l’aller-retour' if aller_retour else 'l’aller' }}.</p>
+        {% else %}
+        <p class="ia-terrain-source">Reportez la distance affichée par Google Maps et indiquez la consommation du véhicule et le prix à la pompe.</p>
+        {% endif %}
+        <p><a href="https://www.regie-energie.qc.ca/fr/prix-produits-petroliers" target="_blank" rel="noopener noreferrer">Consulter les prix à la pompe de la Régie de l’énergie</a></p>
+    </section>
+    {% endif %}
+
+    <section class="ia-terrain-panneau" aria-labelledby="terrain-acces">
+        <h2 id="terrain-acces">Accès au site</h2>
+        {% if travaux %}
+        <p>Permis d’entrave en cours dans un rayon de {{ rayon_entraves }} m. Fichier municipal du {{ travaux.date }}.</p>
+        {% if travaux.entraves %}
+        <ul class="ia-terrain-travaux">
+            {% for signalement in travaux.entraves %}
+            <li><strong>{{ signalement.rue or 'Entrave' }}</strong> · {{ signalement.distance }} m
+                {% if signalement.motif %}<span>{{ signalement.motif }}</span>{% endif %}
+                <span>Fin prévue le {{ signalement.fin }}{% if signalement.permis %} · Permis {{ signalement.permis }}{% endif %}</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Aucun permis en cours à cette distance dans le fichier municipal.</p>
+        {% endif %}
+        {% endif %}
+        <div class="ia-terrain-actions">
+            <a href="https://montreal.ca/entraves-travaux/entraves" target="_blank" rel="noopener noreferrer">Consulter les entraves et travaux</a>
+            <a href="https://montreal.ca/services/carte-du-reseau-de-camionnage" target="_blank" rel="noopener noreferrer">Vérifier le réseau de camionnage</a>
+        </div>
+        <p class="ia-terrain-source">Sur place, vérifiez la signalisation et les restrictions de stationnement en vigueur.</p>
+    </section>
+    {% endif %}
+    {% endif %}
+    <p class="ia-terrain-source">Sources de la Ville de Montréal ·
+        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-arbres">Relevé arboricole</a>,
+        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-adresses-ponctuelles">adresses ponctuelles</a> et
+        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-info-travaux">entraves et travaux</a>.
+    </p>
+</div>
+{% endblock %}
