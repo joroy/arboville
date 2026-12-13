@@ -44,6 +44,14 @@ La recette appelle [`deps.sh`](deps.sh). Le script utilise APT pour installer le
 
 Les recettes trouvent automatiquement les exécutables de `venv/bin/`. APT demande des droits administrateur si des paquets système manquent. `just deps` peut être relancée. `just all` l’exécute avant la synchronisation et l’export des essences.
 
+`just deps` installe aussi la commande `infoarbo`. Depuis `infoarbo/`, utilise les recettes `just snapshot`, `just publier` et `just site` ou appelle directement la commande Python.
+
+```sh
+venv/bin/infoarbo snapshot
+venv/bin/infoarbo publier
+venv/bin/infoarbo site --port 8080
+```
+
 ### Backend
 * `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv`, `canopee-2019.zip` et `liste-arrondissements.csv`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
 * `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une ligne de données et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.

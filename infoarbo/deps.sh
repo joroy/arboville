@@ -42,7 +42,7 @@ case "$1" in
     tests) installer_python openpyxl 'Flask>=2.2,<4' pytest ;;
     complet)
         installer_systeme
-        installer_python openpyxl 'Flask>=2.2,<4' pytest
+        installer_python openpyxl 'Flask>=2.2,<4' pytest -e .
         if ! command -v duckdb >/dev/null; then
             venv/bin/python3 -m pip install duckdb-cli
         fi

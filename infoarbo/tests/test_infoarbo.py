@@ -44,8 +44,11 @@ class TestInfoArbo:
     @pytest.fixture(autouse=True)
     def workspace(self, tmp_path):
         self.root = tmp_path
-        for filename in ("justfile", "schema.sql", "ingest.sql"):
-            shutil.copyfile(PROJECT / filename, self.root / filename)
+        for filename in ("justfile", "schema.sql", "ingest.sql", "ckanext/infoarbo/__init__.py",
+                         "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py"):
+            destination = self.root / filename
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(PROJECT / filename, destination)
 
         self.snapshots = self.root / "data" / "snapshots"
         self.snapshots.mkdir(parents=True)
@@ -120,6 +123,23 @@ class TestInfoArbo:
             f"exit {exit_code}\n",
         )
 
+    def substitute_libreoffice(self):
+        self.executable("libreoffice", (
+            "#!/usr/bin/env python3\n"
+            "from pathlib import Path\n"
+            "import sys\n"
+            "from openpyxl import load_workbook\n"
+            "assert sys.argv[1].startswith('-env:UserInstallation=file:')\n"
+            "assert sys.argv[2:6] == ['--headless', '--convert-to', 'pdf:calc_pdf_Export', '--outdir']\n"
+            "for chemin in map(Path, sys.argv[7:]):\n"
+            "    classeur = load_workbook(chemin)\n"
+            "    assert classeur.sheetnames == ['siglenomprint']\n"
+            "    assert classeur.active.page_setup.orientation == 'landscape'\n"
+            "    assert str(classeur.active.page_setup.paperSize) == str(classeur.active.PAPERSIZE_A4)\n"
+            "    assert classeur.active.oddHeader.center.text\n"
+            "    (Path(sys.argv[6]) / chemin.with_suffix('.pdf').name).write_bytes(b'%PDF-1.7')\n"
+        ))
+
     def test_installe_les_dependances_manquantes_et_peut_rejouer(self):
         shutil.copyfile(PROJECT / "deps.sh", self.root / "deps.sh")
         just = shutil.which("just")
@@ -151,9 +171,9 @@ class TestInfoArbo:
         assert update == "update"
         assert install.split()[:5] == ["install", "-y", "csvkit", "libreoffice-calc", "python3-venv"]
         assert (self.root / "pip.log").read_text().splitlines() == [
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest",
+            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest -e .",
             "-m pip install duckdb-cli",
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest",
+            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest -e .",
         ]
 
     def test_synchronise_les_deux_sources(self):
@@ -224,6 +244,16 @@ class TestInfoArbo:
         assert self.query("SELECT timezone('UTC', capture_utc), nb_lignes FROM captures") == [
             ["2024-01-01 12:00:00.123456", "1"],
         ]
+
+    def test_snapshot_utilise_les_chemins_configures(self):
+        content = inventory_csv({"DHP": 10})
+        self.substitute_wget(content)
+        (self.root / "urls.txt").rename(self.root / "sources locales.txt")
+        resultat = self.command("just", "--set", "DATA_DIR", "données d'essai", "--set", "URLS", "sources locales.txt",
+                                "snapshot", "20240101T120000000000000Z")
+        path = Path(resultat.stdout.strip())
+        assert path.parent == Path("données d'essai/snapshots")
+        assert (self.root / path).read_bytes() == content
 
     @pytest.mark.parametrize(
         "content, exit_code",
@@ -650,21 +680,7 @@ class TestInfoArbo:
     def test_siglenom_produit_quatre_exports_par_arrondissement(self):
         shutil.copyfile(PROJECT / "siglenom.py", self.root / "siglenom.py")
         self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
-        self.executable("libreoffice", (
-            "#!/usr/bin/env python3\n"
-            "from pathlib import Path\n"
-            "import sys\n"
-            "from openpyxl import load_workbook\n"
-            "assert sys.argv[1].startswith('-env:UserInstallation=file:')\n"
-            "assert sys.argv[2:6] == ['--headless', '--convert-to', 'pdf:calc_pdf_Export', '--outdir']\n"
-            "for chemin in map(Path, sys.argv[7:]):\n"
-            "    classeur = load_workbook(chemin)\n"
-            "    assert classeur.sheetnames == ['siglenomprint']\n"
-            "    assert classeur.active.page_setup.orientation == 'landscape'\n"
-            "    assert str(classeur.active.page_setup.paperSize) == str(classeur.active.PAPERSIZE_A4)\n"
-            "    assert classeur.active.oddHeader.center.text\n"
-            "    (Path(sys.argv[6]) / chemin.with_suffix('.pdf').name).write_bytes(b'%PDF-1.7')\n"
-        ))
+        self.substitute_libreoffice()
         (self.root / "data" / "liste-arrondissements.csv").write_text(
             "Nom officiel,Acronyme\nCôte-des-Neiges–Notre-Dame-de-Grâce,CDNNDG\nLachine,LAC\nAnjou,ANJ\n",
             encoding="utf-8-sig",
@@ -698,6 +714,34 @@ class TestInfoArbo:
         self.executable("libreoffice", "#!/bin/bash\nexit 1\n")
         self.command("just", "siglenom", succeeds=False)
         assert {p.name: p.read_bytes() for p in dossier.iterdir()} == exports
+
+    def test_publier_avec_des_dossiers_configures(self):
+        for nom in ("graphiques.py", "suivi.py", "suivi.sql", "siglenom.py", "publication.sql", "statistiques.sql"):
+            shutil.copyfile(PROJECT / nom, self.root / nom)
+        shutil.copytree(PROJECT / "references", self.root / "references")
+        self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
+        self.substitute_libreoffice()
+
+        contenu = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "Sigle": "AC", "DHP": 30})
+        capture = self.archive("20240101T120000000000000", contenu)
+        donnees = self.root / "données locales"
+        (self.root / "data").rename(donnees)
+        (donnees / "arbres-publics.csv").write_bytes(contenu)
+        (donnees / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nLachine,LAC\n", encoding="utf-8")
+        destination = self.root / "publication locale"
+        commande = ("just", "--set", "DATA_DIR", str(donnees), "--set", "PUBLICATION_DIR", str(destination), "publier")
+
+        self.command(*commande)
+        pdf = destination / "siglenom" / "SigleNom-LAC.pdf"
+        assert pdf.read_bytes() == b"%PDF-1.7"
+        assert (destination / "distribution-dhp.json").is_file()
+        assert (destination / "suivi-mensuel-LAC.png").is_file()
+        assert not (destination / "infoarbo.duckdb").exists()
+
+        (donnees / "snapshots" / capture.name).write_text("capture modifiée", encoding="utf-8")
+        self.command(*commande, succeeds=False)
+        assert pdf.read_bytes() == b"%PDF-1.7"
+        assert list(destination.glob(".publication.*")) == []
 
 
 @pytest.mark.parametrize("port", [587, 465])

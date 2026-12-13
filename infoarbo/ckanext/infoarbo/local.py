@@ -18,6 +18,12 @@ def creer_app(resultats, donnees, references):
     return app
 
 
+def servir_apercu(resultats, donnees, references, port):
+    app = creer_app(resultats, donnees, references)
+    app.config["TEMPLATES_AUTO_RELOAD"] = True
+    app.run(host="127.0.0.1", port=port, use_reloader=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Aperçu local du catalogue InfoArbo.")
     parser.add_argument("resultats", type=Path)
@@ -25,9 +31,7 @@ def main():
     parser.add_argument("references", type=Path)
     parser.add_argument("--port", type=int, default=5000)
     args = parser.parse_args()
-    app = creer_app(args.resultats, args.donnees, args.references)
-    app.config["TEMPLATES_AUTO_RELOAD"] = True
-    app.run(host="127.0.0.1", port=args.port, use_reloader=True)
+    servir_apercu(args.resultats, args.donnees, args.references, args.port)
 
 
 if __name__ == "__main__":

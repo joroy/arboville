@@ -3,11 +3,13 @@ import json
 from pathlib import Path
 import shutil
 from subprocess import run
+import sys
 
 from flask import Flask
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 import pytest
 
+from ckanext.infoarbo import cli, local
 from ckanext.infoarbo.local import creer_app
 from ckanext.infoarbo.apercu import LIGNES_APERCU
 from ckanext.infoarbo.views import creer_routes
@@ -23,6 +25,17 @@ def portail(tmp_path):
     for dossier in (resultats, donnees / "snapshots", references):
         dossier.mkdir(parents=True)
     return creer_app(resultats, donnees, references).test_client(), resultats, donnees, references
+
+
+def test_commande_site_transmet_le_port_et_les_chemins(monkeypatch):
+    appels = []
+    monkeypatch.setattr(local, "servir_apercu", lambda *args: appels.append(args))
+    monkeypatch.setattr(sys, "argv", ["infoarbo", "site", "--port", "8080", "--publication", "exports",
+                                      "--donnees", "sources", "--references", "ref"])
+
+    cli.main()
+
+    assert appels == [(Path("exports"), Path("sources"), Path("ref"), 8080)]
 
 
 def test_accueil_et_catalogue_des_artefacts(portail):

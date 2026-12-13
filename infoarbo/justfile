@@ -1,6 +1,3 @@
-# Exemple:
-# just run
-
 set shell := ["bash", "-uc"]
 
 DATA_DIR := "data"
@@ -9,6 +6,7 @@ PUBLICATION_DIR := RESULT_DIR / "publication"
 URLS     := "urls.txt"
 CAPTURE_UTC_PATTERN := "[0-9]{8}T[0-9]{15}Z"
 PYTHON   := if path_exists("venv/bin/python3") == "true" { "venv/bin/python3" } else { "python3" }
+INFOARBO := if path_exists("venv/bin/infoarbo") == "true" { "venv/bin/infoarbo" } else { PYTHON + " -m ckanext.infoarbo.cli" }
 export PATH := env("PATH") + ":" + (justfile_directory() / "venv" / "bin")
 export LISSAGE_DHP := "5"
 
@@ -45,30 +43,12 @@ suivi-graphique acronyme periode="mensuel" database=(DATA_DIR / "infoarbo.duckdb
 
 # Prépare les fichiers publics du catalogue à partir des sources et des captures locales.
 publier:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    destination="{{PUBLICATION_DIR}}"
-    mkdir -p -- "$destination"
-    exec 9<"$destination"
-    flock -x 9
-    temporaire=$(mktemp -d "$destination/.publication.XXXXXXXX")
-    trap 'rm -rf -- "$temporaire"' EXIT
-    just ingest "$temporaire/infoarbo.duckdb"
-    just graphiques "$temporaire/infoarbo.duckdb" "$temporaire"
-    just suivi "$temporaire/infoarbo.duckdb" "$temporaire"
-    MPLBACKEND=Agg "{{PYTHON}}" suivi.py mensuel "$temporaire"
-    MPLBACKEND=Agg "{{PYTHON}}" suivi.py annuel "$temporaire"
-    just --set RESULT_DIR "$temporaire" siglenom
-    INFOARBO_STAT_CSV="{{DATA_DIR}}/arbres-publics.csv" INFOARBO_PUBLICATION_DEST="$temporaire" \
-        duckdb -batch -bail -f publication.sql
-    mv -- "$temporaire"/*.{csv,json,png} "$destination/"
-    "{{PYTHON}}" siglenom.py installer "$temporaire/siglenom" "$destination/siglenom"
-    printf '%s\n' "$destination"
+    {{INFOARBO}} publier --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}"
 
 # Ouvre un aperçu local du catalogue sans installation de CKAN.
 [positional-arguments]
 site port="5000":
-    "{{PYTHON}}" -m ckanext.infoarbo.local "{{PUBLICATION_DIR}}" "{{DATA_DIR}}" references --port "$1"
+    {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --port "$1"
 
 # Vérifie les routes sur une instance CKAN qui a publié le catalogue.
 [positional-arguments]
@@ -94,61 +74,7 @@ sync destination=DATA_DIR fichier="":
 # Archive une capture horodatée du CSV des arbres publics.
 [positional-arguments]
 snapshot capture_utc="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    shopt -s nullglob
-
-    captured_at=$1
-    if [[ -n "$captured_at" && ! "$captured_at" =~ ^{{CAPTURE_UTC_PATTERN}}$ ]]; then
-        printf 'Horodatage UTC invalide : %s\n' "$captured_at" >&2
-        exit 1
-    fi
-
-    archive_dir="{{DATA_DIR}}/snapshots"
-    mkdir -p "$archive_dir"
-    # Sérialise les recherches et publications d’archives sans créer de fichier de verrou.
-    exec 9<"$archive_dir"
-    flock -x 9
-
-    existing=()
-    if [[ -n "$captured_at" ]]; then
-        existing=("$archive_dir"/arbres-publics-"$captured_at"-*.csv)
-    fi
-    if (( ${#existing[@]} > 1 )); then
-        printf 'Plusieurs archives portent le même horodatage UTC : %s\n' "$captured_at" >&2
-        exit 1
-    fi
-    if (( ${#existing[@]} == 1 )); then
-        source_csv=${existing[0]}
-    else
-        temp_dir=$(mktemp -d "$archive_dir/.arbres-publics.XXXXXXXX")
-        trap 'rm -rf -- "$temp_dir"' EXIT
-        just sync "$temp_dir" arbres-publics.csv
-        source_csv="$temp_dir/arbres-publics.csv"
-        captured_at=${captured_at:-$(date -u +%Y%m%dT%H%M%S%NZ)}
-    fi
-
-    checksum=$(sha256sum -- "$source_csv")
-    checksum=${checksum%% *}
-    archive="$archive_dir/arbres-publics-$captured_at-$checksum.csv"
-    if (( ${#existing[@]} == 1 )) && [[ "$source_csv" != "$archive" ]]; then
-        printf 'Empreinte SHA-256 invalide : %s\n' "$source_csv" >&2
-        exit 1
-    fi
-
-    # Vérifie le CSV avec le même import que la base locale, dans DuckDB en mémoire.
-    {
-        cat schema.sql
-        printf "SET VARIABLE archive = '%s';\n" "$source_csv"
-        printf "SET VARIABLE capture_utc = '%s';\n" "$captured_at"
-        printf "SET VARIABLE checksum = '%s';\n" "$checksum"
-        cat ingest.sql
-    } | duckdb -batch -bail > /dev/null
-
-    if (( ${#existing[@]} == 0 )); then
-        ln -- "$source_csv" "$archive"
-    fi
-    printf '%s\n' "$archive"
+    {{INFOARBO}} snapshot --donnees "{{DATA_DIR}}" --urls "{{URLS}}" -- "$1"
 
 # Importe les captures locales et prépare les vues de visualisation.
 [positional-arguments]

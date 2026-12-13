@@ -9,6 +9,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `README.md` définit les fonctionnalités attendues. Suis ses règles de
   sélection des captures et de calcul des indicateurs.
 - `justfile` regroupe les commandes de capture, d’ingestion et de tracé.
+- `ckanext/infoarbo/cli.py` expose les commandes `infoarbo snapshot`,
+  `infoarbo publier` et `infoarbo site`. Leurs recettes `just` transmettent
+  les chemins et paramètres. `operations.py` gère la capture et la publication.
 - `deps.sh` regroupe l’installation des dépendances pour `just deps`,
   `just pre-graphiques` et `just pre-tests`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et

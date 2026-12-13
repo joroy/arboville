@@ -1,0 +1,116 @@
+from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
+from fcntl import LOCK_EX, flock
+import hashlib
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+
+HORODATAGE = re.compile(r"[0-9]{8}T[0-9]{15}Z")
+
+
+@contextmanager
+def verrouiller(dossier):
+    dossier.mkdir(parents=True, exist_ok=True)
+    descripteur = os.open(dossier, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        flock(descripteur, LOCK_EX)
+        yield
+    finally:
+        os.close(descripteur)
+
+
+def lancer_just(*recette, **variables):
+    commande = ["just"]
+    for nom, valeur in variables.items():
+        commande.extend(("--set", nom, str(valeur)))
+    subprocess.run([*commande, *recette], check=True)
+
+
+def environnement_outils(**variables):
+    chemin = os.pathsep.join((os.environ.get("PATH", os.defpath), str(Path(sys.executable).parent)))
+    return {**os.environ, "PATH": chemin, **variables}
+
+
+def horodatage_utc():
+    secondes, nanosecondes = divmod(time.time_ns(), 10**9)
+    date = datetime.fromtimestamp(secondes, tz=timezone.utc)
+    return f"{date:%Y%m%dT%H%M%S}{nanosecondes:09d}Z"
+
+
+def empreinte_csv(chemin):
+    empreinte = hashlib.sha256()
+    with chemin.open("rb") as fichier:
+        for bloc in iter(lambda: fichier.read(1024 * 1024), b""):
+            empreinte.update(bloc)
+    return empreinte.hexdigest()
+
+
+def valider_capture(source, capture_utc, empreinte):
+    chemin_sql = str(source).replace("'", "''")
+    sql = (
+        Path("schema.sql").read_text(encoding="utf-8")
+        + f"\nSET VARIABLE archive = '{chemin_sql}';\n"
+        + f"SET VARIABLE capture_utc = '{capture_utc}';\n"
+        + f"SET VARIABLE checksum = '{empreinte}';\n"
+        + Path("ingest.sql").read_text(encoding="utf-8")
+    )
+    subprocess.run(["duckdb", "-batch", "-bail"], input=sql, encoding="utf-8",
+                   stdout=subprocess.DEVNULL, env=environnement_outils(), check=True)
+
+
+def prendre_capture(donnees, urls, capture_utc):
+    if capture_utc and not HORODATAGE.fullmatch(capture_utc):
+        raise ValueError(f"Horodatage UTC invalide : {capture_utc}")
+
+    archives = donnees / "snapshots"
+    with verrouiller(archives), ExitStack() as travail:
+        existantes = list(archives.glob(f"arbres-publics-{capture_utc}-*.csv")) if capture_utc else []
+        if len(existantes) > 1:
+            raise ValueError(f"Plusieurs archives portent le même horodatage UTC : {capture_utc}")
+        if existantes:
+            source = existantes[0]
+        else:
+            temporaire = Path(travail.enter_context(TemporaryDirectory(prefix=".arbres-publics.", dir=archives)))
+            lancer_just("sync", temporaire, "arbres-publics.csv", URLS=urls)
+            source = temporaire / "arbres-publics.csv"
+            capture_utc = capture_utc or horodatage_utc()
+
+        empreinte = empreinte_csv(source)
+        archive = archives / f"arbres-publics-{capture_utc}-{empreinte}.csv"
+        if existantes and source != archive:
+            raise ValueError(f"Empreinte SHA-256 invalide : {source}")
+        valider_capture(source, capture_utc, empreinte)
+        if not existantes:
+            archive.hardlink_to(source)
+        return archive
+
+
+def publier_catalogue(donnees, destination):
+    with verrouiller(destination), TemporaryDirectory(prefix=".publication.", dir=destination) as dossier:
+        temporaire = Path(dossier)
+        base = temporaire / "infoarbo.duckdb"
+        lancer_just("ingest", base, DATA_DIR=donnees)
+        lancer_just("graphiques", base, temporaire)
+        lancer_just("suivi", base, temporaire, DATA_DIR=donnees)
+        for periode in ("mensuel", "annuel"):
+            subprocess.run([sys.executable, "suivi.py", periode, temporaire],
+                           env=environnement_outils(MPLBACKEND="Agg"), check=True)
+        lancer_just("siglenom", DATA_DIR=donnees, RESULT_DIR=temporaire)
+        subprocess.run(
+            ["duckdb", "-batch", "-bail", "-f", "publication.sql"],
+            env=environnement_outils(INFOARBO_STAT_CSV=str(donnees / "arbres-publics.csv"),
+                                      INFOARBO_PUBLICATION_DEST=str(temporaire)),
+            check=True,
+        )
+        for fichier in temporaire.iterdir():
+            if fichier.suffix in {".csv", ".json", ".png"}:
+                fichier.replace(destination / fichier.name)
+        subprocess.run([sys.executable, "siglenom.py", "installer", temporaire / "siglenom", destination / "siglenom"],
+                       check=True)
+    return destination
