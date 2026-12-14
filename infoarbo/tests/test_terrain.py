@@ -24,13 +24,16 @@ def portail_terrain(tmp_path):
              "arrondissement": "Lachine", "type_releve": "H", "latitude": "45.44", "longitude": "-73.65"},
             {"numero": 75, "essence": "Orme d’Amérique", "civique": "16", "rue": "Rue de l’Église",
              "arrondissement": "Verdun"},
+            {"numero": 91, "civique": "37", "rue": "Rue Saint-Hubert"},
+            *({"numero": numero} for numero in range(4200, 4210)),
         ):
             ecrivain.writerow({"sha256": "a" * 64, "capture": "2026-12-07 20:24", **arbre})
     adresses = tmp_path / "adresses.csv"
     adresses.write_text(
         "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
         "12,12,X,rue,de l',Église,45.45905,-73.57002\n"
-        "14,18,X,rue,de l',Église,45.4592,-73.57\n",
+        "14,18,X,rue,de l',Église,45.4592,-73.57\n"
+        + "".join(f"{numero},{numero},X,avenue,du,Parc,45.49,-73.60\n" for numero in (42, 420, 421, 422, 423)),
         encoding="utf-8",
     )
     resultats = tmp_path / "publication test"
@@ -54,6 +57,32 @@ def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins):
     assert [arbre["essence"] for arbre in vue["arbres"]] == attendus
     assert (vue["lieu"] or {}).get("civique") == civique
     assert vue["voisins"] == voisins
+
+
+@pytest.mark.parametrize(("q", "valeurs"), (
+    ("#0042", ["42", *(str(numero) for numero in range(4200, 4207))]),
+    ("42", ["42 avenue du Parc", "420 avenue du Parc", "421 avenue du Parc", "422 avenue du Parc",
+            "42", "4200", "4201", "4202"]),
+    ("4201", ["4201"]),
+    ("4", []),
+    ("999999", []),
+    ("12", ["12 rue de l'Église"]),
+    ("37", ["37 Rue Saint-Hubert"]),
+    ("0012, rue de l'egl", ["12 rue de l'Église"]),
+    ("16 eGl", ["16 rue de l'Église"]),
+    ("1 égl", ["12 rue de l'Église", "14 rue de l'Église", "16 Rue de l’Église"]),
+    ("37 saint-hu", ["37 Rue Saint-Hubert"]),
+    ("37 s", []),
+))
+def test_suggestions_terrain(portail_terrain, q, valeurs):
+    client, _ = portail_terrain
+    reponse = client.get("/infoarbo/terrain/suggestions", query_string={"q": q})
+    assert reponse.status_code == 200
+    assert [suggestion["valeur"] for suggestion in reponse.json] == valeurs
+    for suggestion in reponse.json:
+        resultat = client.get("/infoarbo/terrain", query_string={"q": suggestion["valeur"]})
+        assert resultat.status_code == 200
+        assert "Aucun arbre ni aucune adresse officielle" not in resultat.get_data(as_text=True)
 
 
 def test_vue_de_terrain_et_liens(portail_terrain):
@@ -89,6 +118,8 @@ def test_vue_terrain_sans_correspondance_ou_sans_publication(portail_terrain, pu
     assert message in page
     assert 'name="q" type="search" value="999999"' in page
     assert "Itinéraire Google Maps" not in page
+    if not publie:
+        assert client.get("/infoarbo/terrain/suggestions?q=42").json == []
 
 
 def test_distance_utilise_le_point_de_l_adresse_si_necessaire(portail_terrain, monkeypatch):

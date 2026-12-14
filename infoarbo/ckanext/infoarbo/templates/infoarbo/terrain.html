@@ -12,10 +12,14 @@
 <div class="ia-largeur ia-contenu ia-detail ia-terrain">
     <p><a href="{{ lien('infoarbo.accueil') }}">Retour au catalogue</a></p>
     <h1>Mode terrain</h1>
-    <form class="ia-terrain-recherche" action="{{ lien('infoarbo.mode_terrain') }}" method="get" role="search">
+    <form class="ia-terrain-recherche" action="{{ lien('infoarbo.mode_terrain') }}" method="get" role="search"
+          {% if disponible %}data-suggestions="{{ lien('infoarbo.suggestions_terrain') }}"{% endif %}>
         <label for="terrain-recherche">Adresse ou numéro d’emplacement</label>
-        <input id="terrain-recherche" name="q" type="search" value="{{ recherche }}"
-               placeholder="Ex. 6960 avenue Darlington ou 158413" maxlength="150" required>
+        <div class="ia-terrain-saisie">
+            <input id="terrain-recherche" name="q" type="search" value="{{ recherche }}" autocomplete="off"
+                   placeholder="Ex. 6960 avenue Darlington ou 158413" maxlength="150" required>
+            {% if disponible %}<ul id="terrain-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions de recherche" hidden></ul>{% endif %}
+        </div>
         <button class="ia-bouton" type="submit">Rechercher</button>
     </form>
     {% if not disponible %}
@@ -170,4 +174,5 @@
         <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-info-travaux">entraves et travaux</a>.
     </p>
 </div>
+{% if disponible %}<script type="module" src="{{ lien('infoarbo.static', filename='terrain.mjs') }}"></script>{% endif %}
 {% endblock %}

@@ -52,7 +52,8 @@ def base_url(tmp_path_factory):
         "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
         "12,12,X,rue,de l',Église,45.4590,-73.57002\n"
         "14,14,X,rue,de l',Église,45.4593,-73.57002\n"
-        "14,14,X,place,de l',Église,45.496,-73.611\n",
+        "14,14,X,place,de l',Église,45.496,-73.611\n"
+        "42,42,X,avenue,du,Parc,45.49,-73.60\n",
         encoding="utf-8",
     )
     (donnees / "entraves-travaux-en-cours.csv").write_text(
@@ -82,7 +83,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     page.set_viewport_size({"width": largeur, "height": 860})
     page.goto("/infoarbo/")
     page.get_by_role("link", name="Mode terrain").click()
-    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("42")
+    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("42")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
     page.get_by_role("link", name="Érable argenté · nº 42").click()
@@ -121,7 +122,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
 
 def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
     page.goto("/infoarbo/terrain")
-    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
+    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="14 place de l'Église")).to_be_visible()
     page.get_by_role("link", name="14 rue de l'Église").click()
@@ -139,6 +140,39 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
     page.get_by_role("button", name="Estimer le coût").click()
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_role("status")).to_have_text("1,65 $ CA · 1,00 L pour l’aller.")
-    page.get_by_role("searchbox", name="Adresse ou numéro d’emplacement").fill("999999")
+    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")
+
+
+def test_suggestion_emplacement_au_clavier(page):
+    page.goto("/infoarbo/terrain")
+    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ.fill("#0042")
+    option = page.get_by_role("option", name="Emplacement nº 42")
+    expect(option).to_be_visible()
+    champ.press("Escape")
+    expect(option).to_be_hidden()
+    expect(champ).to_have_value("#0042")
+
+    champ.fill("42")
+    expect(page.get_by_role("option")).to_have_text(["42 avenue du Parc", "Emplacement nº 42"])
+    champ.press("ArrowDown")
+    expect(page.get_by_role("option", name="42 avenue du Parc")).to_have_attribute("aria-selected", "true")
+    champ.press("ArrowDown")
+    expect(option).to_have_attribute("aria-selected", "true")
+    champ.press("Enter")
+    expect(page.get_by_role("link", name="Érable argenté · nº 42")).to_be_visible()
+    expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
+
+
+@pytest.mark.browser_context_args(viewport={"width": 390, "height": 860}, has_touch=True)
+def test_suggestion_adresse_sur_mobile(page):
+    page.goto("/infoarbo/terrain")
+    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ.fill("14 rue de l'egl")
+    option = page.get_by_role("option", name="14 rue de l'Église")
+    expect(option).to_be_visible()
+    option.tap()
+    expect(champ).to_have_value("14 rue de l'Église")
+    expect(page.get_by_role("link", name="14 rue de l'Église")).to_be_visible()

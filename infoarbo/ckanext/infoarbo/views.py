@@ -77,12 +77,25 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         return rendu("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
                      canopee_disponible="carte-canopee.json" in ressources)
 
+    def index_terrain(chemins):
+        resultats = chemins.get("resultats")
+        index = Path(resultats) / terrain.INDEX_TERRAIN if resultats else None
+        return index if index is not None and index.is_file() else None
+
+    @routes.get("/terrain/suggestions")
+    def suggestions_terrain():
+        index = index_terrain(dossiers())
+        recherche = request.args.get("q", "").strip()[:150]
+        try:
+            return jsonify(terrain.suggerer(index, recherche) if index is not None else [])
+        except sqlite3.Error:
+            abort(503)
+
     @routes.get("/terrain")
     def mode_terrain():
         chemins = dossiers()
-        dossier = chemins.get("resultats")
-        index = Path(dossier) / terrain.INDEX_TERRAIN if dossier else None
-        disponible = index is not None and index.is_file()
+        index = index_terrain(chemins)
+        disponible = index is not None
         recherche = request.args.get("q", "").strip()[:150]
         selection = request.args.get("selection", "")[:85]
         vue = None

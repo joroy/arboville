@@ -22,6 +22,7 @@ COORDONNEES_DEPART = (45.510334, -73.632465)
 RAYON_ARBRES = 100
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
+MAX_SUGGESTIONS = 8
 CHAMPS_ARBRE = (
     "numero", "type_releve", "arrondissement", "rue", "civique", "cote", "emplacement", "localisation", "repere",
     "rue_de", "rue_a", "parc", "code_parc", "secteur", "sigle", "essence", "latin", "dhp", "releve", "plantation", "distance_pave",
@@ -34,6 +35,12 @@ GENERIQUE = re.compile(
 PARTICULE = re.compile(r"^(?:de la |de l |de |du |des |d |l )")
 VILLE = re.compile(r"\s+montreal(?:\s+(?:qc|quebec|canada))*$")
 ORIENTATIONS = {"e": "est", "o": "ouest", "w": "ouest", "n": "nord", "s": "sud"}
+NUMERO_EMPLACEMENT = re.compile(r"#?\s*([0-9]{1,18})")
+ADRESSE_CIVIQUE = re.compile(r"([0-9]{1,7}[a-zA-Z]?)[\s,]+(.+)")
+CIVIQUE_OFFICIEL = """
+    cle_debut = :numero OR cle_fin = :numero
+    OR (:rang BETWEEN debut AND fin AND debut % 2 = fin % 2 AND debut % 2 = :rang % 2)
+"""
 
 
 def cle_civique(texte):
@@ -108,21 +115,86 @@ def produire_index(arbres, adresses, chemin):
             base.executemany("INSERT INTO adresses VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", lire_adresses(adresses))
         base.execute("CREATE INDEX arbres_numero ON arbres (numero)")
         base.execute("CREATE INDEX arbres_adresse ON arbres (cle_rue, cle_civique)")
+        base.execute("CREATE INDEX arbres_civique ON arbres (cle_civique, rue, cle_rue)")
         base.execute("CREATE INDEX arbres_latitude ON arbres (latitude)")
         base.execute("CREATE INDEX adresses_rue ON adresses (cle_rue)")
+        base.execute("CREATE INDEX adresses_civique ON adresses (cle_debut, rue, cle_rue)")
+
+
+def ouvrir_index(chemin):
+    base = sqlite3.connect(chemin.resolve().as_uri() + "?mode=ro", uri=True)
+    base.row_factory = sqlite3.Row
+    return closing(base)
 
 
 def adresses_exactes(base, numero, rue):
     numero = cle_civique(numero)
-    rang = rang_civique(numero) if numero.isdecimal() else None
-    return base.execute("""
+    return base.execute(f"""
         SELECT rowid AS id, civique, rue, latitude, longitude FROM adresses
-        WHERE cle_rue = ? AND (
-            cle_debut = ? OR cle_fin = ?
-            OR (? BETWEEN debut AND fin AND debut % 2 = fin % 2 AND debut % 2 = ? % 2)
+        WHERE cle_rue = :rue AND ({CIVIQUE_OFFICIEL})
+        ORDER BY rue, civique, id LIMIT :limite
+    """, {"rue": cle_rue(rue), "numero": numero, "rang": rang_civique(numero) if numero.isdecimal() else None,
+          "limite": MAX_RESULTATS}).fetchall()
+
+
+def suggerer_emplacements(base, prefixe):
+    lignes = base.execute("""
+        SELECT DISTINCT numero FROM arbres
+        WHERE numero >= ? AND numero < ? ORDER BY numero LIMIT ?
+    """, (prefixe, prefixe + "\uffff", MAX_SUGGESTIONS)).fetchall()
+    return [{"valeur": ligne["numero"], "libelle": f"Emplacement nº {ligne['numero']}"} for ligne in lignes]
+
+
+def suggerer_adresses(base, numero, rue, limite):
+    filtre_rue = "cle_rue >= :rue AND cle_rue < :fin_rue" if rue else "cle_rue <> ''"
+    filtre_civique = "cle_debut >= :numero AND cle_debut < :fin_numero"
+    civique = "cle_debut"
+    if rue:
+        filtre_civique = f"({filtre_civique}) OR ({CIVIQUE_OFFICIEL})"
+        civique = f"CASE WHEN {CIVIQUE_OFFICIEL} THEN :numero ELSE cle_debut END"
+
+    lignes = base.execute(f"""
+        WITH officielles AS (
+            SELECT DISTINCT {civique} AS numero, rue, cle_rue
+            FROM adresses WHERE {filtre_rue} AND ({filtre_civique})
+        ), propositions AS (
+            SELECT numero, rue, 0 AS source FROM officielles
+            UNION ALL
+            SELECT DISTINCT arbre.cle_civique, arbre.rue, 1
+            FROM arbres AS arbre
+            WHERE {filtre_rue} AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
+                AND NOT EXISTS (
+                    SELECT 1 FROM officielles
+                    WHERE officielles.numero = arbre.cle_civique AND officielles.cle_rue = arbre.cle_rue
+                )
         )
-        ORDER BY rue, civique, id LIMIT ?
-    """, (cle_rue(rue), numero, numero, rang, rang, MAX_RESULTATS)).fetchall()
+        SELECT numero || ' ' || rue AS adresse FROM propositions
+        ORDER BY numero <> :numero, source, length(numero), numero, rue LIMIT :limite
+    """, {"rue": rue, "fin_rue": rue + "\uffff", "numero": numero, "fin_numero": numero + "\uffff",
+          "rang": rang_civique(numero) if numero.isdecimal() else None, "limite": limite}).fetchall()
+    return [{"valeur": ligne["adresse"], "libelle": ligne["adresse"]} for ligne in lignes]
+
+
+def suggerer(chemin, recherche):
+    emplacement = NUMERO_EMPLACEMENT.fullmatch(recherche)
+    if emplacement and len(emplacement[1]) >= 2:
+        numero = str(int(emplacement[1]))
+        with ouvrir_index(chemin) as base:
+            emplacements = suggerer_emplacements(base, numero)
+            if recherche.startswith("#") or len(numero) > 7:
+                return emplacements
+            limite = MAX_SUGGESTIONS - min(len(emplacements), MAX_SUGGESTIONS // 2)
+            adresses = suggerer_adresses(base, numero, "", limite)
+        return adresses + emplacements[:MAX_SUGGESTIONS - len(adresses)]
+
+    adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
+    if not adresse:
+        return []
+    numero, rue = cle_civique(adresse[1]), cle_rue(adresse[2])
+    if not numero or len(rue) < 2:
+        return []
+    with ouvrir_index(chemin) as base:
+        return suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS)
 
 
 def facteur_longitude(latitude):
@@ -151,17 +223,16 @@ def arbres_voisins(base, point):
 
 
 def rechercher(chemin, recherche, selection, adresse_id=None):
-    with closing(sqlite3.connect(chemin.resolve().as_uri() + "?mode=ro", uri=True)) as base:
-        base.row_factory = sqlite3.Row
+    with ouvrir_index(chemin) as base:
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
-        correspondance = re.fullmatch(r"#?\s*([0-9]{1,18})", recherche)
+        correspondance = NUMERO_EMPLACEMENT.fullmatch(recherche)
         if correspondance:
             arbres = base.execute("""
                 SELECT rowid AS id, * FROM arbres WHERE numero = ? ORDER BY id LIMIT ?
             """, (str(int(correspondance[1])), MAX_RESULTATS + 1)).fetchall()
         else:
-            adresse = re.fullmatch(r"([0-9]{1,7}[a-zA-Z]?)[\s,]+(.+)", recherche)
+            adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
             if adresse and cle_rue(adresse[2]):
                 numero, rue = adresse.groups()
                 arbres = base.execute("""

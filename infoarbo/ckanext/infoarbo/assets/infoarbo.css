@@ -830,6 +830,40 @@
     grid-column: 1 / -1;
 }
 
+.ia-terrain-saisie {
+    position: relative;
+}
+
+.ia .ia-terrain-suggestions {
+    position: absolute;
+    inset: 100% 0 auto;
+    z-index: 5;
+    max-height: min(18rem, 40vh);
+    overflow-y: auto;
+    list-style: none;
+    margin: 0.2rem 0 0;
+    padding: 0;
+    border: 1px solid var(--ia-neutre);
+    border-radius: 0.3rem;
+    background: #fff;
+    color: var(--ia-encre);
+}
+
+.ia-terrain-suggestions li {
+    padding: 0.65rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.ia-terrain-suggestions li + li {
+    border-top: 1px solid var(--ia-bordure);
+}
+
+.ia-terrain-suggestions li:is(:hover, [aria-selected="true"]) {
+    background: var(--ia-rouge);
+    color: #fff;
+}
+
 .ia-terrain :is(label, dt) {
     font-weight: 600;
 }
@@ -956,5 +990,9 @@
 
     .ia-terrain-recherche {
         grid-template-columns: 1fr;
+    }
+
+    .ia .ia-terrain-suggestions {
+        position: static;
     }
 }
