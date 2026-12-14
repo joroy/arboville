@@ -109,8 +109,11 @@ if (conteneurCarte && window.L) {
     const L = window.L;
     const points = JSON.parse(conteneurCarte.dataset.pointsTerrain);
     const carte = L.map(conteneurCarte, { maxZoom: 19, scrollWheelZoom: false, zoomControl: false });
-    const maxZoom = points.some(({ voisin }) => voisin) ? 19 : 17;
-    carte.fitBounds(points.map(({ position }) => position), { maxZoom, padding: [24, 24] });
+    if (points.length === 1 || points.some(({ voisin }) => voisin)) {
+        carte.setView(points[0].position, carte.getMaxZoom());
+    } else {
+        carte.fitBounds(points.map(({ position }) => position), { padding: [24, 24] });
+    }
     L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
     ajouterFondOpenStreetMap(carte, document.querySelector("[data-statut-tuiles]"));
 

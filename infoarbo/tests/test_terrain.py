@@ -43,6 +43,7 @@ def portail_terrain(tmp_path):
         "12,12,X,rue,de l',Église,45.45905,-73.57002\n"
         "14,18,X,rue,de l',Église,45.4592,-73.57\n"
         "500,500,X,avenue,du,Parc,45.49,-73.60\n"
+        "700,700,X,avenue,du,Parc,45.486,-73.595\n"
         + "".join(f"{numero},{numero},X,avenue,du,Parc,45.49,-73.60\n" for numero in (42, 420, 421, 422, 423)),
         encoding="utf-8",
     )
@@ -53,20 +54,23 @@ def portail_terrain(tmp_path):
     return creer_app(resultats, tmp_path, tmp_path).test_client(), index
 
 
-@pytest.mark.parametrize(("q", "attendus", "civique", "voisins"), (
-    ("#00042", ["Érable argenté", "Chêne rouge"], None, []),
-    ("12, rue de l'eglise, Montreal, QC", [], "0012", ["Érable argenté"]),
-    ("14 Église", [], "14–18", ["Érable argenté"]),
-    ("16, rue de l’Église", ["Orme d’Amérique"], "16", ["Érable argenté"]),
-    ("15 Église", [], None, []),
-    ("Introuvable", [], None, []),
+@pytest.mark.parametrize(("q", "attendus", "civique", "voisins", "arbre_auto"), (
+    ("#00042", ["Érable argenté", "Chêne rouge"], None, [], None),
+    ("12, rue de l'eglise, Montreal, QC", [], "12", ["Érable argenté"], "42"),
+    ("14 Église", [], "14–18", ["Érable argenté"], "42"),
+    ("16, rue de l’Église", ["Orme d’Amérique"], "14–18", ["Érable argenté"], "42"),
+    ("15 Église", [], None, [], None),
+    ("700 avenue du Parc", [], "700", [], None),
+    ("Introuvable", [], None, [], None),
 ))
-def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins):
+def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins, arbre_auto):
     _, index = portail_terrain
     vue = terrain.rechercher(index, q, "")
     assert [arbre["essence"] for arbre in vue["arbres"]] == attendus
     assert (vue["lieu"] or {}).get("civique") == civique
     assert [arbre["essence"] for arbre in (vue["proximite"] or {}).get("arbres", [])] == voisins
+    assert vue["arbre_auto"] == (arbre_auto is not None)
+    assert (vue["arbre"] or {}).get("numero") == arbre_auto
 
 
 @pytest.mark.parametrize(("page", "attendue", "numeros"), (
@@ -81,6 +85,7 @@ def test_arbres_proches_et_points_carte_par_page(portail_terrain, page, attendue
     proximite = vue["proximite"]
     assert (proximite["page"], proximite["pages"], proximite["total"]) == (attendue, 6, 27)
     assert [int(arbre["numero"]) for arbre in proximite["arbres"]] == list(numeros)
+    assert vue["arbre"]["numero"] == "5001" and vue["arbre_auto"]
     repere, *points = terrain.points_carte(vue)
     assert not repere["voisin"] and repere["position"] == (45.49, -73.60)
     assert [point["libelle"] for point in points] == [f"Arbre recensé · nº {numero}" for numero in numeros]

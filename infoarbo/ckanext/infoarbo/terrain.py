@@ -261,12 +261,15 @@ def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
         arbres_directs = [arbre for arbre in arbres_exacts if arbre["id"] not in ids_voisins]
         arbre_choisi = next((arbre for arbre in chain(voisins, arbres_directs)
                              if f"{meta['empreinte']}:{arbre['id']}" == selection), None)
-        if arbre_choisi is None and len(arbres) == 1 and adresse_choisie is None:
+        arbre_auto = arbre_choisi is None and bool(voisins)
+        if arbre_auto:
+            arbre_choisi = voisins[0]
+        elif arbre_choisi is None and len(arbres) == 1 and adresse_choisie is None:
             arbre_choisi = arbres_exacts[0]
-        if arbre_choisi is None:
-            adresse_choisie = adresse_reference
 
-        lieu = arbre_choisi or (dict(adresse_choisie) if adresse_choisie else None)
+        lieu = arbre_choisi
+        if adresse_reference and (arbre_auto or arbre_choisi is None):
+            lieu = dict(adresse_reference)
         if lieu:
             point = coordonnees(lieu["latitude"], lieu["longitude"])
             if point is None and lieu["rue"] and lieu["civique"]:
@@ -286,7 +289,7 @@ def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
 
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
                 "adresse_voisine": adresse_reference["id"] if adresse_reference else None,
-                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_directs,
+                "lieu": lieu, "arbre": arbre_choisi, "arbre_auto": arbre_auto, "arbres": arbres_directs,
                 "adresses": [dict(adresse) for adresse in adresses],
                 "proximite": proximite, "limite": len(arbres) > MAX_RESULTATS}
 

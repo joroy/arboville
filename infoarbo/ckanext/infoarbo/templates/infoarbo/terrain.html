@@ -15,7 +15,7 @@
 
 {% macro resultat_arbre(arbre, page=none) %}
 <li>
-    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine, page=page) }}#destination">
+    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine, page=page) }}#destination"{% if vue.arbre and vue.arbre.id == arbre.id %} aria-current="true"{% endif %}>
         {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
     </a>
     <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}{% if arbre.distance is defined %} · {{ arbre.distance }} m{% endif %}</span>
@@ -99,6 +99,7 @@
         </h2>
         {% if lieu %}
         {% if arbre %}
+        {% if vue.arbre_auto %}<p>Arbre le plus proche du {{ adresse(lieu) }} · {{ arbre.distance }} m</p>{% endif %}
         <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
         {% else %}
         <p>Adresse officielle de Montréal{% if not vue.arbres and not vue.proximite %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
@@ -112,7 +113,7 @@
         <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>
         {% endif %}
         {% if lieu.coordonnees %}
-        <p class="ia-terrain-source">{{ 'Coordonnées de l’adresse' if not arbre or lieu.coordonnees_adresse else 'Coordonnées de l’arbre' }} · {{ '%.6f, %.6f' | format(*lieu.coordonnees) }}</p>
+        <p class="ia-terrain-source">{{ 'Coordonnées de l’adresse' if not arbre or vue.arbre_auto or lieu.coordonnees_adresse else 'Coordonnées de l’arbre' }} · {{ '%.6f, %.6f' | format(*lieu.coordonnees) }}</p>
         {% endif %}
         {% endif %}
         {% if points_carte %}
@@ -185,9 +186,9 @@
     {% endif %}
     {% endif %}
     <p class="ia-terrain-source">Sources de la Ville de Montréal ·
-        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-arbres">Relevé arboricole</a>,
-        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-adresses-ponctuelles">adresses ponctuelles</a> et
-        <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-info-travaux">entraves et travaux</a>.
+        <a href="https://donnees.montreal.ca/dataset/arbres">Relevé arboricole</a>,
+        <a href="https://donnees.montreal.ca/dataset/adresses-ponctuelles">adresses ponctuelles</a> et
+        <a href="https://donnees.montreal.ca/dataset/info-travaux">entraves et travaux</a>.
     </p>
 </div>
 {% if points_carte %}<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>{% endif %}

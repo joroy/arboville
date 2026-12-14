@@ -5,6 +5,7 @@ const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contri
 export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
     const fond = window.L.tileLayer(tuilesOSM, {
         attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
+        maxZoom: 19,
     });
     let tuilesRecues = false;
     fond.on("tileload", () => {
