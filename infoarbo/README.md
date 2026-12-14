@@ -142,7 +142,9 @@ just site
 
 Si tu as déjà une capture dans `data/snapshots/`, `just publier` peut partir de cette archive. Cette recette ingère les captures dans une base temporaire, prépare la distribution du DHP et le graphique des arbres recensés, exporte les statistiques et génère les suivis mensuels et annuels pour tous les arrondissements couverts. Elle publie aussi les deux CSV, le classeur et le PDF du répertoire de chaque arrondissement, les comptages et le schéma du relevé. Les nouvelles versions sont préparées dans un dossier temporaire avant leur mise en place dans `result/publication/`. Les répertoires et les statistiques de `basic_stat` sont calculés à partir du CSV synchronisé. Les graphiques de la dernière capture sont calculés à partir des archives importées.
 
-L’aperçu Flask est disponible sur `http://127.0.0.1:5000/infoarbo/`. Pour utiliser un autre port, lance par exemple `just site 8080`. Il affiche la distribution du DHP, des aperçus des tableaux et les liens vers les graphiques, le classeur Excel, les fichiers municipaux et les captures horodatées. Les mêmes routes sont disponibles dans CKAN.
+`just site` lance l’aperçu Flask sur `0.0.0.0:5000`. Ouvre `http://127.0.0.1:5000/infoarbo/` sur la machine qui héberge le serveur. Depuis une autre machine du réseau local, utilise son adresse IP, par exemple `http://192.168.1.42:5000/infoarbo/`. Pour utiliser un autre port, lance `just site 8080`.
+
+L’aperçu affiche la distribution du DHP, des aperçus des tableaux et les liens vers les graphiques, le classeur Excel, les fichiers municipaux et les captures horodatées. Les mêmes routes sont disponibles dans CKAN.
 
 Au bas du catalogue, chaque arrondissement rassemble ses graphiques de suivi mensuel et annuel et ses fichiers d’essences, lorsqu’ils sont publiés.
 

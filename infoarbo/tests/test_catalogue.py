@@ -27,15 +27,26 @@ def portail(tmp_path):
     return creer_app(resultats, donnees, references).test_client(), resultats, donnees, references
 
 
-def test_commande_site_transmet_le_port_et_les_chemins(monkeypatch):
-    appels = []
-    monkeypatch.setattr(local, "servir_apercu", lambda *args: appels.append(args))
+@pytest.mark.parametrize(("options", "hote"), (
+    ([], "127.0.0.1"),
+    (["--host", "0.0.0.0"], "0.0.0.0"),
+))
+def test_commande_site_transmet_l_hote_le_port_et_les_chemins(monkeypatch, options, hote):
+    dossiers, options_flask = [], []
+
+    def creer_app_test(*args):
+        dossiers.append(args)
+        return Flask(__name__)
+
+    monkeypatch.setattr(Flask, "run", lambda self, **kwargs: options_flask.append(kwargs))
+    monkeypatch.setattr(local, "creer_app", creer_app_test)
     monkeypatch.setattr(sys, "argv", ["infoarbo", "site", "--port", "8080", "--publication", "exports",
-                                      "--donnees", "sources", "--references", "ref"])
+                                      "--donnees", "sources", "--references", "ref", *options])
 
     cli.main()
 
-    assert appels == [(Path("exports"), Path("sources"), Path("ref"), 8080)]
+    assert dossiers == [(Path("exports"), Path("sources"), Path("ref"))]
+    assert options_flask == [{"host": hote, "port": 8080, "use_reloader": True}]
 
 
 def test_accueil_et_catalogue_des_artefacts(portail):

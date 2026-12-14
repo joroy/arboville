@@ -124,7 +124,7 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
   `just sync data entraves-travaux-en-cours.csv` actualise les entraves
   consultées par le mode terrain.
-- `just site` lance l’aperçu Flask à `/infoarbo/`.
+- `just site` lance l’aperçu Flask à `/infoarbo/` et écoute sur `0.0.0.0:5000`.
 - `just test-ckan URL` vérifie par HTTP les pages et téléchargements d’un
   catalogue publié via CKAN ou l’aperçu Flask.
 

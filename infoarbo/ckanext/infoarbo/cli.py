@@ -15,6 +15,7 @@ def main():
 
     publier = commandes.add_parser("publier", help="Génère les résultats du catalogue.")
     site = commandes.add_parser("site", help="Lance l’aperçu local du catalogue.")
+    site.add_argument("--host", dest="hote", default="127.0.0.1", help="Adresse d’écoute du serveur.")
     site.add_argument("--port", type=int, default=5000)
     site.add_argument("--references", type=Path, default=Path("references"))
     for commande in (publier, site):
@@ -31,7 +32,7 @@ def main():
         else:
             from .local import servir_apercu
 
-            servir_apercu(args.publication, args.donnees, args.references, args.port)
+            servir_apercu(args.publication, args.donnees, args.references, args.port, hote=args.hote)
     except (OSError, ValueError, subprocess.CalledProcessError) as erreur:
         parser.exit(1, f"{erreur}\n")
 

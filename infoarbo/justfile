@@ -55,10 +55,10 @@ suivi-graphique acronyme periode="mensuel" database=(DATA_DIR / "infoarbo.duckdb
 publier:
     {{INFOARBO}} publier --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}"
 
-# Ouvre un aperçu local du catalogue sans installation de CKAN.
+# Sert l’aperçu du catalogue sur le réseau local sans installation de CKAN.
 [positional-arguments]
 site port="5000":
-    {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --port "$1"
+    {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --host 0.0.0.0 --port "$1"
 
 # Vérifie par HTTP les pages et téléchargements du catalogue publié.
 [positional-arguments]
