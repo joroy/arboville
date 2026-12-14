@@ -28,8 +28,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   des arbres utilise Leaflet 1.9.4 et affiche l’attribution OpenStreetMap.
 - `terrain.py` prépare l’index de recherche à partir de la dernière
   capture et des adresses municipales. La vue de terrain lit les
-  entraves depuis le fichier synchronisé et estime le coût du trajet
-  à partir de la distance OSRM, de la consommation et du prix indiqués.
+  entraves depuis le fichier synchronisé et affiche la distance routière
+  estimée par OSRM.
 
 ## Conventions de modification
 
@@ -79,8 +79,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   de celle d’une adresse et conserve l’adresse choisie pendant la sélection
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 - Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
-  Interroge OSRM lors d’un calcul demandé et respecte la limite du routeur
-  public. Utilise l’identifiant d’adresse municipal pour le lien des entraves.
+  Synchronise les points des arbres à proximité avec la pagination. Calcule
+  la distance pour la destination sélectionnée et respecte la limite du
+  routeur public. Utilise l’identifiant d’adresse municipal pour les entraves.
 
 ## Commandes de travail
 

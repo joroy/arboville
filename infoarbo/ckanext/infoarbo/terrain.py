@@ -1,8 +1,8 @@
 from contextlib import closing, contextmanager, nullcontext
 import csv
 from datetime import datetime, timezone
-from decimal import Decimal, ROUND_HALF_UP
 from fcntl import LOCK_EX, LOCK_NB, flock
+from functools import lru_cache
 from itertools import chain
 import json
 from math import cos, hypot, isfinite, radians
@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import sqlite3
 from tempfile import gettempdir
-from time import monotonic
+from time import monotonic, sleep
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -26,7 +26,8 @@ DEPART = "6960 avenue Darlington, Montréal, QC"
 COORDONNEES_DEPART = (45.510334, -73.632465)
 OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
 SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
-RAYON_ARBRES = 100
+RAYON_ARBRES = 50
+ARBRES_PAR_PAGE = 5
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
 MAX_SUGGESTIONS = 8
@@ -223,13 +224,13 @@ def arbres_voisins(base, point):
     voisins = []
     for ligne in candidats:
         distance = distance_metres(point, ligne["latitude"], ligne["longitude"])
-        if distance <= RAYON_ARBRES:
+        if distance < RAYON_ARBRES:
             voisins.append((distance, dict(ligne)))
     voisins.sort(key=lambda paire: (paire[0], paire[1]["id"]))
-    return [{**arbre, "distance": round(distance)} for distance, arbre in voisins[:MAX_RESULTATS]]
+    return [{**arbre, "distance": int(distance)} for distance, arbre in voisins]
 
 
-def rechercher(chemin, recherche, selection, adresse_id=None):
+def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
     with ouvrir_index(chemin) as base:
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
@@ -251,13 +252,17 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
         adresse_reference = adresse_choisie or next((adresse for adresse in adresses if adresse["id"] == adresse_id), None)
         if adresse_reference is None and len(adresses) == 1:
             adresse_reference = adresses[0]
-        if not arbres and adresse_reference is not None:
+        if adresse_reference is not None:
+            adresse_reference = dict(adresse_reference)
             voisins = arbres_voisins(base, (adresse_reference["latitude"], adresse_reference["longitude"]))
 
-        arbres_affiches = [dict(arbre) for arbre in arbres[:MAX_RESULTATS]] or voisins
-        arbre_choisi = next((arbre for arbre in arbres_affiches if f"{meta['empreinte']}:{arbre['id']}" == selection), None)
+        ids_voisins = {arbre["id"] for arbre in voisins}
+        arbres_exacts = [dict(arbre) for arbre in arbres[:MAX_RESULTATS]]
+        arbres_directs = [arbre for arbre in arbres_exacts if arbre["id"] not in ids_voisins]
+        arbre_choisi = next((arbre for arbre in chain(voisins, arbres_directs)
+                             if f"{meta['empreinte']}:{arbre['id']}" == selection), None)
         if arbre_choisi is None and len(arbres) == 1 and adresse_choisie is None:
-            arbre_choisi = arbres_affiches[0]
+            arbre_choisi = arbres_exacts[0]
         if arbre_choisi is None:
             adresse_choisie = adresse_reference
 
@@ -271,11 +276,19 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
                     lieu["coordonnees_adresse"] = True
             lieu["coordonnees"] = point
 
+        proximite = None
+        if voisins:
+            pages = (len(voisins) + ARBRES_PAR_PAGE - 1) // ARBRES_PAR_PAGE
+            page = min(max(1, page), pages)
+            debut = (page - 1) * ARBRES_PAR_PAGE
+            proximite = {"adresse": adresse_reference, "page": page, "pages": pages, "total": len(voisins),
+                         "arbres": voisins[debut:debut + ARBRES_PAR_PAGE]}
+
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
-                "adresse_voisine": adresse_reference["id"] if voisins else None,
-                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_affiches,
+                "adresse_voisine": adresse_reference["id"] if adresse_reference else None,
+                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_directs,
                 "adresses": [dict(adresse) for adresse in adresses],
-                "voisins": bool(voisins), "limite": len(arbres) > MAX_RESULTATS}
+                "proximite": proximite, "limite": len(arbres) > MAX_RESULTATS}
 
 
 def liens_navigation(lieu):
@@ -299,8 +312,11 @@ def liens_navigation(lieu):
 def points_carte(vue):
     if not vue:
         return []
-    lieu = vue["lieu"]
-    lieux = [lieu] if lieu else [*vue["adresses"], *vue["arbres"]]
+    lieu, proximite = vue["lieu"], vue["proximite"]
+    if proximite:
+        lieux = [proximite["adresse"], *proximite["arbres"]]
+    else:
+        lieux = [lieu] if lieu else [*vue["adresses"], *vue["arbres"]]
     points = []
     for entree in lieux:
         point = entree.get("coordonnees") or coordonnees(entree["latitude"], entree["longitude"])
@@ -309,7 +325,7 @@ def points_carte(vue):
             libelle = adresse or entree.get("parc") or "Arbre recensé"
             if entree.get("numero"):
                 libelle += f" · nº {entree['numero']}"
-            points.append({"position": point, "libelle": libelle})
+            points.append({"position": point, "libelle": libelle, "voisin": "distance" in entree})
     return points
 
 
@@ -391,7 +407,8 @@ def limiter_osrm_public():
         precedent = verrou.read(32)
         maintenant = monotonic()
         if precedent and 0 <= maintenant - float(precedent) < 1:
-            raise BlockingIOError("Le service de routage est limité à une requête par seconde.")
+            sleep(1 - (maintenant - float(precedent)))
+            maintenant = monotonic()
         verrou.seek(0)
         verrou.write(str(maintenant))
         verrou.truncate()
@@ -400,25 +417,17 @@ def limiter_osrm_public():
 
 
 def distance_routiere(service, point):
+    return distance_osrm(service.rstrip("/"), point, int(monotonic() // 900))
+
+
+@lru_cache(maxsize=256)
+def distance_osrm(service, point, _periode):
     lat, lon = COORDONNEES_DEPART
     dest_lat, dest_lon = point
     trajet = f"{lon:.6f},{lat:.6f};{dest_lon:.6f},{dest_lat:.6f}"
-    service = service.rstrip("/")
     with limiter_osrm_public() if service == OSRM_PUBLIC else nullcontext():
         resultat = lire_json(f"{service}/route/v1/driving/{trajet}?overview=false")
     distance = float(resultat["routes"][0]["distance"])
     if resultat["code"] != "Ok" or not isfinite(distance) or distance < 0:
         raise ValueError("Distance routière indisponible.")
-    return f"{distance / 1000:.3f}".rstrip("0").rstrip(".")
-
-
-def calculer_carburant(distance, consommation, prix, aller_retour):
-    valeurs = (distance, consommation, prix)
-    if not all(re.fullmatch(r"[0-9]{1,5}(?:[.,][0-9]{1,4})?", valeur) for valeur in valeurs):
-        return None
-    km, litres_cent, dollars_litre = (Decimal(valeur.replace(",", ".")) for valeur in valeurs)
-    if not litres_cent or not dollars_litre:
-        return None
-    litres = km * litres_cent * (2 if aller_retour else 1) / 100
-    return [str(valeur.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)).replace(".", ",")
-            for valeur in (litres, litres * dollars_litre)]
+    return f"{distance / 1000:.2f}".rstrip("0").rstrip(".").replace(".", ",")

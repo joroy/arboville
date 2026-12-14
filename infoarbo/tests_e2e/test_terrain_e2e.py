@@ -43,6 +43,10 @@ def base_url(tmp_path_factory):
             {"EMP_NO": 42, "ARROND": 24, "ARROND_NOM": "Lachine", "INV_TYPE": "H", "NOM_PARC": "Parc du quartier",
              "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
              "DHP": 44, "Longitude": -73.65, "Latitude": 45.44},
+            *({"EMP_NO": 500 + distance, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R",
+               "Sigle": "ACSA", "Essence_fr": "Érable argenté", "Essence_latin": "Acer saccharinum", "DHP": 31,
+               "Longitude": -73.57002, "Latitude": 45.4593 + distance / 111_320}
+              for distance in (35, 37, 39, 41, 43, 51)),
         ))
     contenu = releve.read_bytes()
     empreinte = hashlib.sha256(contenu).hexdigest()
@@ -81,7 +85,10 @@ def base_url(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def simuler_tuiles_osm(page):
+def simuler_services_osm(page, monkeypatch):
+    terrain.distance_osrm.cache_clear()
+    monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
+    monkeypatch.setattr(terrain, "lire_json", lambda url: {"code": "Ok", "routes": [{"distance": 12500}]})
     tuile = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/kgAAAAASUVORK5CYII=")
     page.context.route("https://tile.openstreetmap.org/**", lambda route: route.fulfill(
         content_type="image/png", body=tuile,
@@ -124,13 +131,8 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     assert parametres["travelmode"] == ["driving"]
     trajet.close()
 
-    page.get_by_label("Distance routière à l’aller (km)").fill("12,5")
-    page.get_by_label("Consommation du véhicule (L/100 km)").fill("16")
-    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
-    page.get_by_role("checkbox", name="Inclure le retour").check()
-    page.get_by_role("button", name="Estimer le coût").click()
-    expect(page.get_by_role("status")).to_have_text("6,60 $ CA · 4,00 L pour l’aller-retour.")
-    expect(page.get_by_role("checkbox", name="Inclure le retour")).to_be_checked()
+    expect(page.get_by_role("region", name="Distance routière estimée")).to_contain_text("12,5 km à l’aller")
+    expect(page.get_by_role("button", name="Estimer le coût")).to_have_count(0)
     assert page.evaluate("document.documentElement.scrollWidth") == largeur
 
 
@@ -144,6 +146,17 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     expect(page.get_by_role("heading", name="14 rue de l'Église")).to_be_visible()
     expect(page.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
     expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_have_count(0)
+    proches = page.get_by_role("region", name="Arbres à proximité")
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
+    expect(proches.get_by_role("listitem")).to_have_count(5)
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(6)
+    proches.get_by_role("link", name="Suivante").click()
+    expect(proches.get_by_role("listitem")).to_have_count(1)
+    expect(proches.get_by_role("link", name="Érable argenté · nº 543")).to_be_visible()
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(2)
+    assert "543" in carte.get_attribute("data-points-terrain")
+    proches.get_by_role("link", name="Précédente").click()
+    expect(proches.get_by_role("listitem")).to_have_count(5)
 
     def simuler_montreal(url):
         assert parse_qs(urlsplit(url).query) == {"q": ["14 rue de l'Église"]}
@@ -151,10 +164,11 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
                            "street": {"fullStreetName": {"nameFr": "rue de l’Église"}},
                            "coordinates": {"lat": 45.4593, "lon": -73.57002}}]}
 
-    monkeypatch.setattr(terrain, "lire_json", simuler_montreal)
     lien = page.get_by_role("link", name="Consulter les entraves et travaux")
     expect(lien).to_be_visible()
-    redirection = page.request.get(lien.get_attribute("href"), max_redirects=0)
+    with monkeypatch.context() as contexte:
+        contexte.setattr(terrain, "lire_json", simuler_montreal)
+        redirection = page.request.get(lien.get_attribute("href"), max_redirects=0)
     assert redirection.status == 302
     destination = urlsplit(redirection.headers["location"])
     assert destination.netloc == "montreal.ca"
@@ -163,18 +177,13 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     page.get_by_role("link", name="Érable argenté · nº 42").click()
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_text("Coordonnées de l’arbre · 45.459000, -73.570000")).to_be_visible()
-    page.get_by_label("Distance routière à l’aller (km)").fill("10")
-    page.get_by_label("Consommation du véhicule (L/100 km)").fill("10")
-    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
-    page.get_by_role("button", name="Estimer le coût").click()
-    expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
-    expect(page.get_by_role("status")).to_have_text("1,65 $ CA · 1,00 L pour l’aller.")
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(6)
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")
 
 
-def test_estimer_carburant_avec_distance_openstreetmap(page, monkeypatch, tmp_path):
+def test_distance_openstreetmap_affichee_des_la_recherche(page, monkeypatch, tmp_path):
     monkeypatch.delenv("INFOARBO_OSRM_URL", raising=False)
     monkeypatch.setattr(terrain, "gettempdir", lambda: tmp_path)
 
@@ -184,11 +193,9 @@ def test_estimer_carburant_avec_distance_openstreetmap(page, monkeypatch, tmp_pa
 
     monkeypatch.setattr(terrain, "lire_json", simuler_osrm)
     page.goto("/infoarbo/terrain?q=12+rue+de+l%27eglise")
-    page.get_by_label("Consommation du véhicule (L/100 km)").fill("16")
-    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
-    page.get_by_role("button", name="Estimer le coût").click()
-    expect(page.get_by_label("Distance routière à l’aller (km)")).to_have_value("12.5")
-    expect(page.get_by_role("status")).to_have_text("3,30 $ CA · 2,00 L pour l’aller.")
+    trajet = page.get_by_role("region", name="Distance routière estimée")
+    expect(trajet).to_contain_text("12,5 km à l’aller")
+    expect(trajet.get_by_role("button")).to_have_count(0)
 
 
 def test_suggestion_emplacement_au_clavier(page):

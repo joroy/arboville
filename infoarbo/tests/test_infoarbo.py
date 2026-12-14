@@ -756,7 +756,7 @@ class TestInfoArbo:
         index = destination / terrain.INDEX_TERRAIN
         vue = terrain.rechercher(index, "12 Saint-Joseph", "")
         assert vue["capture"] == "2024-01-01 07:00"
-        assert [arbre["essence"] for arbre in vue["arbres"]] == ["Érable à sucre"]
+        assert [arbre["essence"] for arbre in vue["proximite"]["arbres"]] == ["Érable à sucre"]
         assert vue["adresses"][0]["rue"] == "boulevard Saint-Joseph"
         assert not terrain.rechercher(index, "718", "")["arbres"]
         assert not (destination / ".arbres-terrain.csv").exists()
@@ -764,7 +764,7 @@ class TestInfoArbo:
 
         self.command(*commande)
         index_republie = terrain.rechercher(index, "12 Saint-Joseph", "")
-        assert index_republie["arbres"] == vue["arbres"]
+        assert index_republie["proximite"] == vue["proximite"]
         assert index_republie["adresses"] == vue["adresses"]
         index_valide = index.read_bytes()
         (donnees / "snapshots" / capture.name).write_text("capture modifiée", encoding="utf-8")

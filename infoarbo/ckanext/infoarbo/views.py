@@ -101,7 +101,8 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         vue = None
         if recherche and disponible:
             try:
-                vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int))
+                vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int),
+                                          request.args.get("page", 1, type=int))
             except sqlite3.Error:
                 abort(503)
 
@@ -120,30 +121,19 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, UnicodeError, csv.Error, KeyError):
                 pass
 
-        service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
-        distance, consommation, prix = (request.args.get(champ, "").strip()[:12]
-                                       for champ in ("distance", "consommation", "prix"))
-        aller_retour = request.args.get("aller_retour") == "1"
-        distance_calculee = False
-        erreur = None
-        estimer = action == "carburant"
-        distance_manquante = estimer and not distance and terrain.calculer_carburant("0", consommation, prix, False) is not None
-        if point and (action == "distance" or distance_manquante):
+        distance = None
+        if point:
+            service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
             try:
                 distance = terrain.distance_routiere(service, point)
-                distance_calculee = True
             except (OSError, ValueError, KeyError, TypeError, IndexError):
-                erreur = "Distance routière indisponible. Saisissez une distance pour estimer le coût."
-        carburant = terrain.calculer_carburant(distance, consommation, prix, aller_retour) if liens else None
-        if liens and estimer and carburant is None and erreur is None:
-            erreur = "Indiquez une distance valide, une consommation et un prix au litre supérieurs à zéro."
+                pass
 
         return rendu("infoarbo/terrain.html", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, selection=selection, disponible=disponible, vue=vue, liens=liens,
                      points_carte=terrain.points_carte(vue),
-                     travaux=travaux, depart=terrain.DEPART, distance=distance, consommation=consommation, prix=prix,
-                     aller_retour=aller_retour, carburant=carburant, erreur=erreur, distance_calculee=distance_calculee,
-                     routage=bool(point), rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
+                     travaux=travaux, depart=terrain.DEPART, distance=distance,
+                     rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")
     def consulter(nom):

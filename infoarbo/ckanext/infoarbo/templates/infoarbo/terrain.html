@@ -13,6 +13,23 @@
     {% if valeur %}<div><dt>{{ libelle }}</dt><dd>{{ valeur }}{{ unite }}</dd></div>{% endif %}
 {% endmacro %}
 
+{% macro resultat_arbre(arbre, page=none) %}
+<li>
+    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine, page=page) }}#destination">
+        {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+    </a>
+    <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}{% if arbre.distance is defined %} · {{ arbre.distance }} m{% endif %}</span>
+</li>
+{% endmacro %}
+
+{% macro page_proximite(numero, libelle, actif) %}
+    {% if actif %}
+    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ vue.adresse_voisine, page=numero) }}#proximite">{{ libelle }}</a>
+    {% else %}
+    <span aria-disabled="true">{{ libelle }}</span>
+    {% endif %}
+{% endmacro %}
+
 {% block infoarbo %}
 <div class="ia-largeur ia-contenu ia-detail ia-terrain">
     <p><a href="{{ lien('infoarbo.accueil') }}">Retour au catalogue</a></p>
@@ -34,19 +51,9 @@
     <p class="ia-terrain-source">Capture arboricole du {{ vue.capture }}, heure de Montréal.</p>
     {% if vue.arbres | length > 1 or vue.adresses | length > 1 or (vue.adresses and vue.arbres) %}
     <section aria-labelledby="terrain-resultats">
-        <h2 id="terrain-resultats">{{ 'Arbres à proximité' if vue.voisins else 'Résultats de recherche' }}</h2>
-        {% if vue.voisins %}
-        <p>Arbres géolocalisés à {{ rayon_arbres }} m ou moins de l’adresse officielle.</p>
-        {% endif %}
+        <h2 id="terrain-resultats">Résultats de recherche</h2>
         <ul class="ia-terrain-resultats">
-            {% for arbre in vue.arbres %}
-            <li>
-                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine) }}#destination">
-                    {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
-                </a>
-                <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}{% if arbre.distance is defined %} · {{ arbre.distance }} m{% endif %}</span>
-            </li>
-            {% endfor %}
+            {% for arbre in vue.arbres %}{{ resultat_arbre(arbre) }}{% endfor %}
             {% for lieu in vue.adresses %}
             <li>
                 <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ lieu.id) }}#destination">{{ adresse(lieu) }}</a>
@@ -59,6 +66,26 @@
     {% endif %}
     {% else %}
     <p role="status">Aucun arbre ni aucune adresse officielle ne correspond à la recherche.</p>
+    {% endif %}
+
+    {% if vue.proximite %}
+    {% set proximite = vue.proximite %}
+    <section id="proximite" aria-labelledby="terrain-proximite">
+        <h2 id="terrain-proximite">Arbres à proximité</h2>
+        <p>À moins de {{ rayon_arbres }} m du <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ vue.adresse_voisine, page=proximite.page) }}#destination">{{ adresse(proximite.adresse) }}</a>, classés du plus proche au plus éloigné.</p>
+        <ul class="ia-terrain-resultats">
+            {% for arbre in proximite.arbres %}{{ resultat_arbre(arbre, proximite.page) }}{% endfor %}
+        </ul>
+        {% if proximite.pages > 1 %}
+        <nav class="ia-controles-csv ia-pagination" aria-label="Pagination des arbres à proximité">
+            {{ page_proximite(1, 'Début', proximite.page > 1) }}
+            {{ page_proximite(proximite.page - 1, 'Précédente', proximite.page > 1) }}
+            <span>Page {{ proximite.page }} sur {{ proximite.pages }} · {{ proximite.total }} arbres</span>
+            {{ page_proximite(proximite.page + 1, 'Suivante', proximite.page < proximite.pages) }}
+            {{ page_proximite(proximite.pages, 'Fin', proximite.page < proximite.pages) }}
+        </nav>
+        {% endif %}
+    </section>
     {% endif %}
 
     {% if vue.lieu or points_carte %}
@@ -74,7 +101,7 @@
         {% if arbre %}
         <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
         {% else %}
-        <p>Adresse officielle de Montréal{% if not vue.arbres %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
+        <p>Adresse officielle de Montréal{% if not vue.arbres and not vue.proximite %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
         {% endif %}
         {% if liens %}
         <div class="ia-terrain-actions">
@@ -120,39 +147,16 @@
     {% endif %}
 
     {% if vue.lieu %}
-    {% if liens %}
+    {% if vue.lieu.coordonnees %}
     <section class="ia-terrain-panneau" id="trajet" aria-labelledby="terrain-trajet">
-        <h2 id="terrain-trajet">Trajet et carburant</h2>
+        <h2 id="terrain-trajet">Distance routière estimée</h2>
         <p>Départ du {{ depart }}.</p>
-        <form action="{{ lien('infoarbo.mode_terrain') }}#trajet" method="get">
-            <input type="hidden" name="q" value="{{ recherche }}">
-            <input type="hidden" name="selection" value="{{ selection }}">
-            {% if vue.adresse_voisine %}<input type="hidden" name="adresse" value="{{ vue.adresse_voisine }}">{% endif %}
-            <div class="ia-terrain-champs">
-                <label>Distance routière à l’aller (km)
-                    <input type="text" inputmode="decimal" name="distance" value="{{ distance }}" maxlength="12" placeholder="Ex. 12,5">
-                </label>
-                <label>Consommation du véhicule (L/100 km)
-                    <input type="text" inputmode="decimal" name="consommation" value="{{ consommation }}" maxlength="12" placeholder="Ex. 15">
-                </label>
-                <label>Prix du carburant ($/L)
-                    <input type="text" inputmode="decimal" name="prix" value="{{ prix }}" maxlength="12" placeholder="Ex. 1,65">
-                </label>
-            </div>
-            <label class="ia-terrain-case"><input type="checkbox" name="aller_retour" value="1"{% if aller_retour %} checked{% endif %}> Inclure le retour</label>
-            <div class="ia-terrain-actions">
-                <button class="ia-bouton" type="submit" name="action" value="carburant">Estimer le coût</button>
-                {% if routage %}<button class="ia-bouton ia-bouton-secondaire" type="submit" name="action" value="distance">Calculer la distance avec OpenStreetMap</button>{% endif %}
-            </div>
-        </form>
-        {% if erreur %}<p role="alert">{{ erreur }}</p>{% endif %}
-        {% if distance_calculee %}<p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. <a href="https://www.openstreetmap.org/fixthemap">Signaler un problème de carte</a>.</p>{% endif %}
-        {% if carburant %}
-        <p class="ia-terrain-cout" role="status"><strong>{{ carburant[1] }} $ CA</strong> · {{ carburant[0] }} L pour {{ 'l’aller-retour' if aller_retour else 'l’aller' }}.</p>
+        {% if distance is not none %}
+        <p><strong>{{ distance }} km</strong> à l’aller</p>
+        <p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. <a href="https://www.openstreetmap.org/fixthemap">Signaler un problème de carte</a>.</p>
         {% else %}
-        <p class="ia-terrain-source">Indiquez la consommation du véhicule et le prix à la pompe.{% if routage %} Si la distance est vide, l’estimation la calcule avec OpenStreetMap.{% else %} Saisissez aussi la distance routière.{% endif %}</p>
+        <p>Distance routière indisponible pour cette destination.</p>
         {% endif %}
-        <p><a href="https://www.regie-energie.qc.ca/fr/prix-produits-petroliers" target="_blank" rel="noopener noreferrer">Consulter les prix à la pompe de la Régie de l’énergie</a></p>
     </section>
     {% endif %}
 

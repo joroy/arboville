@@ -939,8 +939,7 @@
     margin-top: 0;
 }
 
-.ia-terrain-details,
-.ia-terrain-champs {
+.ia-terrain-details {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
     gap: 0.75rem 1.4rem;
@@ -955,25 +954,9 @@
     margin: 0.2rem 0 0;
 }
 
-.ia-terrain-champs input {
-    display: block;
-    margin-top: 0.35rem;
-}
-
-.ia-terrain-case {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    margin-top: 0.8rem;
-}
-
 .ia-terrain-source {
     color: var(--ia-neutre);
     font-size: 0.9rem;
-}
-
-.ia-terrain-cout strong {
-    font-size: 1.4rem;
 }
 
 @media (max-width: 780px) {

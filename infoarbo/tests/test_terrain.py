@@ -9,6 +9,13 @@ from ckanext.infoarbo import terrain
 from ckanext.infoarbo.local import creer_app
 
 
+@pytest.fixture(autouse=True)
+def simuler_osrm(monkeypatch):
+    terrain.distance_osrm.cache_clear()
+    monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
+    monkeypatch.setattr(terrain, "urlopen", lambda *args, **kwargs: BytesIO(b'{"code":"Ok","routes":[{"distance":12500}]}'))
+
+
 @pytest.fixture
 def portail_terrain(tmp_path):
     arbres = tmp_path / "arbres.csv"
@@ -26,6 +33,8 @@ def portail_terrain(tmp_path):
              "arrondissement": "Verdun"},
             {"numero": 91, "civique": "37", "rue": "Rue Saint-Hubert"},
             *({"numero": numero} for numero in range(4200, 4210)),
+            *({"numero": 5000 + distance, "latitude": 45.49 + distance / 111_320, "longitude": -73.60}
+              for distance in (*range(1, 28), 51)),
         ):
             ecrivain.writerow({"sha256": "a" * 64, "capture": "2026-12-07 20:24", **arbre})
     adresses = tmp_path / "adresses.csv"
@@ -33,6 +42,7 @@ def portail_terrain(tmp_path):
         "ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
         "12,12,X,rue,de l',Église,45.45905,-73.57002\n"
         "14,18,X,rue,de l',Église,45.4592,-73.57\n"
+        "500,500,X,avenue,du,Parc,45.49,-73.60\n"
         + "".join(f"{numero},{numero},X,avenue,du,Parc,45.49,-73.60\n" for numero in (42, 420, 421, 422, 423)),
         encoding="utf-8",
     )
@@ -44,19 +54,36 @@ def portail_terrain(tmp_path):
 
 
 @pytest.mark.parametrize(("q", "attendus", "civique", "voisins"), (
-    ("#00042", ["Érable argenté", "Chêne rouge"], None, False),
-    ("12, rue de l'eglise, Montreal, QC", ["Érable argenté"], "0012", False),
-    ("14 Église", ["Érable argenté"], "14–18", True),
-    ("16, rue de l’Église", ["Orme d’Amérique"], "16", False),
-    ("15 Église", [], None, False),
-    ("Introuvable", [], None, False),
+    ("#00042", ["Érable argenté", "Chêne rouge"], None, []),
+    ("12, rue de l'eglise, Montreal, QC", [], "0012", ["Érable argenté"]),
+    ("14 Église", [], "14–18", ["Érable argenté"]),
+    ("16, rue de l’Église", ["Orme d’Amérique"], "16", ["Érable argenté"]),
+    ("15 Église", [], None, []),
+    ("Introuvable", [], None, []),
 ))
 def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins):
     _, index = portail_terrain
     vue = terrain.rechercher(index, q, "")
     assert [arbre["essence"] for arbre in vue["arbres"]] == attendus
     assert (vue["lieu"] or {}).get("civique") == civique
-    assert vue["voisins"] == voisins
+    assert [arbre["essence"] for arbre in (vue["proximite"] or {}).get("arbres", [])] == voisins
+
+
+@pytest.mark.parametrize(("page", "attendue", "numeros"), (
+    (1, 1, range(5001, 5006)),
+    (2, 2, range(5006, 5011)),
+    (99, 6, range(5026, 5028)),
+    (0, 1, range(5001, 5006)),
+))
+def test_arbres_proches_et_points_carte_par_page(portail_terrain, page, attendue, numeros):
+    _, index = portail_terrain
+    vue = terrain.rechercher(index, "500 avenue du Parc", "", page=page)
+    proximite = vue["proximite"]
+    assert (proximite["page"], proximite["pages"], proximite["total"]) == (attendue, 6, 27)
+    assert [int(arbre["numero"]) for arbre in proximite["arbres"]] == list(numeros)
+    repere, *points = terrain.points_carte(vue)
+    assert not repere["voisin"] and repere["position"] == (45.49, -73.60)
+    assert [point["libelle"] for point in points] == [f"Arbre recensé · nº {numero}" for numero in numeros]
 
 
 @pytest.mark.parametrize(("q", "valeurs"), (
@@ -91,17 +118,15 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     resultats = client.get("/infoarbo/terrain", query_string={"q": "42"}).get_data(as_text=True)
     assert "Itinéraire Google Maps" not in resultats
     assert "Arbre de rue" in resultats and "Arbre hors rue" in resultats
-    reponse = client.get("/infoarbo/terrain", query_string={
-        "q": "42", "selection": f"{'a' * 64}:1", "distance": "12,5", "consommation": "16",
-        "prix": "1,65", "aller_retour": "1", "action": "carburant",
-    })
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:1"})
     assert reponse.status_code == 200
-    for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "6,60 $ CA", "4,00 L", "2022-06-01",
-                  "origin=6960+avenue+Darlington", "map_action=pano", 'name="aller_retour" value="1" checked'):
+    for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "12,5 km", "2022-06-01",
+                  "origin=6960+avenue+Darlington", "map_action=pano"):
         assert texte in reponse.get_data(as_text=True)
     page = reponse.get_data(as_text=True)
     assert 'aria-label="Carte OpenStreetMap des résultats"' in page
     assert "Voir le point sur la carte" not in page and "camionnage" not in page
+    assert "Estimer le coût" not in page
     parc = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:2"}).get_data(as_text=True)
     assert "Parc du quartier" in parc and "destination=45.440000%2C-73.650000" in parc
     assert client.get("/infoarbo/telecharger/.terrain.sqlite3").status_code == 404
@@ -135,8 +160,8 @@ def test_distance_utilise_le_point_de_l_adresse_si_necessaire(portail_terrain, m
         return BytesIO(b'{"code":"Ok","routes":[{"distance":12560}]}')
 
     monkeypatch.setattr(terrain, "urlopen", repondre)
-    page = client.get("/infoarbo/terrain", query_string={"q": "75", "action": "distance"}).get_data(as_text=True)
-    assert "Coordonnées de l’adresse" in page and 'name="distance" value="12.56"' in page
+    page = client.get("/infoarbo/terrain", query_string={"q": "75"}).get_data(as_text=True)
+    assert "Coordonnées de l’adresse" in page and "12,56 km" in page
     assert requetes == ["https://osrm.example/route/v1/driving/-73.632465,45.510334;-73.570000,45.459200?overview=false"]
 
 
@@ -151,29 +176,31 @@ def test_estimation_utilise_osrm_par_defaut(portail_terrain, monkeypatch, tmp_pa
         return {"code": "Ok", "routes": [{"distance": 12500}]}
 
     monkeypatch.setattr(terrain, "lire_json", repondre)
-    reponse = client.get("/infoarbo/terrain", query_string={
-        "q": "75", "consommation": "16", "prix": "1,65", "aller_retour": "1", "action": "carburant",
-    })
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "75"})
     assert reponse.status_code == 200
     page = reponse.get_data(as_text=True)
-    assert 'name="distance" value="12.5"' in page and "6,60 $ CA" in page
+    assert "12,5 km" in page
     assert "Distance calculée par OSRM" in page
+    assert client.get("/infoarbo/terrain", query_string={"q": "75"}).status_code == 200
     assert requetes == [terrain.OSRM_PUBLIC + "/route/v1/driving/-73.632465,45.510334;-73.570000,45.459200?overview=false"]
 
 
 def test_osrm_public_limite_la_frequence(tmp_path, monkeypatch):
     monkeypatch.setattr(terrain, "gettempdir", lambda: tmp_path)
-    monkeypatch.setattr(terrain, "monotonic", iter([10.0, 10.5, 11.0]).__next__)
+    monkeypatch.setattr(terrain, "monotonic", iter([10.0, 10.5, 11.0, 12.0]).__next__)
+    attentes = []
+    monkeypatch.setattr(terrain, "sleep", attentes.append)
     with terrain.limiter_osrm_public():
         pass
-    with pytest.raises(BlockingIOError), terrain.limiter_osrm_public():
+    with terrain.limiter_osrm_public():
         pass
     with terrain.limiter_osrm_public():
         pass
+    assert attentes == [0.5]
 
 
 @pytest.mark.parametrize("reponse_osrm", [None, b'{"code":"NoRoute","routes":[]}', b"reponse non JSON"])
-def test_cout_reste_calculable_si_osrm_echoue(portail_terrain, monkeypatch, reponse_osrm):
+def test_destination_reste_consultable_si_osrm_echoue(portail_terrain, monkeypatch, reponse_osrm):
     client, _ = portail_terrain
     monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
 
@@ -183,16 +210,11 @@ def test_cout_reste_calculable_si_osrm_echoue(portail_terrain, monkeypatch, repo
         return BytesIO(reponse_osrm)
 
     monkeypatch.setattr(terrain, "urlopen", simuler_osrm)
-    parametres = {"q": "75", "distance": "10", "consommation": "10", "prix": "1,65"}
-    reponse = client.get("/infoarbo/terrain", query_string={**parametres, "action": "distance"})
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "75"})
     assert reponse.status_code == 200
     page = reponse.get_data(as_text=True)
-    assert 'role="alert">Distance routière indisponible' in page
-    assert 'name="distance" value="10"' in page
-    assert "1,65 $ CA" in page
-
-    reponse = client.get("/infoarbo/terrain", query_string={**parametres, "action": "carburant"})
-    assert "1,65 $ CA" in reponse.get_data(as_text=True)
+    assert "Distance routière indisponible" in page
+    assert "Orme d’Amérique" in page and "Voir dans Street View" in page
 
 
 @pytest.mark.parametrize(("civique", "rue", "point", "destination"), (
@@ -235,20 +257,6 @@ def test_lien_entraves_filtre_sur_l_adresse(portail_terrain, monkeypatch, civiqu
     destination = urlsplit(reponse.location)
     assert destination.netloc == "montreal.ca" and destination.path == "/entraves-travaux/entraves"
     assert parse_qs(destination.query) == {**filtre, "page": ["1"]}
-
-
-@pytest.mark.parametrize(("distance", "consommation", "prix", "retour", "attendu"), (
-    ("12,5", "15.5", "1,649", False, ["1,94", "3,19"]),
-    ("10", "10", "1.655", True, ["2,00", "3,31"]),
-    ("0", "10", "1.65", False, ["0,00", "0,00"]),
-    ("-1", "15", "1.65", False, None),
-    ("NaN", "15", "1.65", False, None),
-    ("10", "0", "1.65", False, None),
-    ("10", "15", "0", False, None),
-    ("", "15", "1.65", False, None),
-))
-def test_calcul_carburant(distance, consommation, prix, retour, attendu):
-    assert terrain.calculer_carburant(distance, consommation, prix, retour) == attendu
 
 
 def test_entraves_proches_en_cours(tmp_path):
