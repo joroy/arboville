@@ -952,6 +952,8 @@
 
 .ia-terrain-details dd {
     margin: 0.2rem 0 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 .ia-terrain-source {

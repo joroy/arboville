@@ -15,6 +15,8 @@ from ckanext.infoarbo.local import creer_app
 
 
 PROJET = Path(__file__).resolve().parents[1]
+DEBUT_TRONCON = "CHARLES‑DE‑SALABERRY‑ET‑LOUIS‑HIPPOLYTE‑LA‑FONTAINE AVENUE"
+FIN_TRONCON = "MONKLAND AVENUE"
 COLONNES_MUNICIPALES = (
     "INV_TYPE EMP_NO ARROND ARROND_NOM Rue Rue_cote No_civique Emplacement "
     "Sigle Essence_latin Essence_fr Essence_ang DHP Date_Releve Date_Plantation "
@@ -39,6 +41,7 @@ def base_url(tmp_path_factory):
             {"EMP_NO": 42, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R", "Rue": "Rue de l’Église",
              "No_civique": "12", "LOCALISATION": "Devant le 12", "Sigle": "ACSA", "Essence_fr": "Érable argenté",
              "Essence_latin": "Acer saccharinum", "DHP": 32, "Date_Releve": "2022-06-01",
+             "Rue_de": DEBUT_TRONCON, "Rue_a": FIN_TRONCON,
              "Longitude": -73.57, "Latitude": 45.459},
             {"EMP_NO": 42, "ARROND": 24, "ARROND_NOM": "Lachine", "INV_TYPE": "H", "NOM_PARC": "Parc du quartier",
              "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
@@ -109,6 +112,11 @@ def test_selection_et_preparation_du_trajet(page, largeur):
 
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
+    debut_troncon = page.get_by_text(DEBUT_TRONCON, exact=True)
+    expect(debut_troncon).to_be_visible()
+    assert debut_troncon.evaluate("element => element.offsetHeight > parseFloat(getComputedStyle(element).lineHeight)")
+    assert debut_troncon.evaluate("element => element.scrollWidth === element.clientWidth")
+    expect(page.get_by_text(FIN_TRONCON, exact=True)).to_be_visible()
     expect(page.get_by_text("Capture arboricole du 2026-12-07 20:24, heure de Montréal.")).to_be_visible()
     expect(carte.locator("path.leaflet-interactive")).to_have_count(1)
     expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
