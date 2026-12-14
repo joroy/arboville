@@ -1,5 +1,10 @@
 {% extends "infoarbo/page.html" %}
 
+{% block styles %}
+    {{ super() }}
+    {% if points_carte %}<link rel="stylesheet" href="{{ lien('infoarbo.static', filename='leaflet/leaflet.css') }}">{% endif %}
+{% endblock %}
+
 {% macro adresse(lieu) -%}
     {{ [lieu.civique, lieu.rue] | select | join(' ') }}
 {%- endmacro %}
@@ -56,14 +61,16 @@
     <p role="status">Aucun arbre ni aucune adresse officielle ne correspond à la recherche.</p>
     {% endif %}
 
-    {% if vue.lieu %}
+    {% if vue.lieu or points_carte %}
     {% set lieu = vue.lieu %}
     {% set arbre = vue.arbre %}
     <section id="destination" aria-labelledby="terrain-destination">
         <h2 id="terrain-destination">
             {% if arbre %}{{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
-            {% else %}{{ adresse(lieu) }}{% endif %}
+            {% elif lieu %}{{ adresse(lieu) }}
+            {% else %}Carte des résultats{% endif %}
         </h2>
+        {% if lieu %}
         {% if arbre %}
         <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
         {% else %}
@@ -73,13 +80,17 @@
         <div class="ia-terrain-actions">
             <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps</a>
             {% if liens.panorama %}<a href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
-            {% if liens.point %}<a href="{{ liens.point }}" target="_blank" rel="noopener noreferrer">Voir le point sur la carte</a>{% endif %}
         </div>
         {% else %}
         <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>
         {% endif %}
         {% if lieu.coordonnees %}
         <p class="ia-terrain-source">{{ 'Coordonnées de l’adresse' if not arbre or lieu.coordonnees_adresse else 'Coordonnées de l’arbre' }} · {{ '%.6f, %.6f' | format(*lieu.coordonnees) }}</p>
+        {% endif %}
+        {% endif %}
+        {% if points_carte %}
+        <div class="ia-terrain-carte" data-points-terrain='{{ points_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"></div>
+        <p class="ia-terrain-source" data-statut-tuiles hidden>Fond OpenStreetMap indisponible.</p>
         {% endif %}
         {% if arbre %}
         <dl class="ia-terrain-details">
@@ -106,7 +117,9 @@
         </dl>
         {% endif %}
     </section>
+    {% endif %}
 
+    {% if vue.lieu %}
     {% if liens %}
     <section class="ia-terrain-panneau" id="trajet" aria-labelledby="terrain-trajet">
         <h2 id="terrain-trajet">Trajet et carburant</h2>
@@ -129,15 +142,15 @@
             <label class="ia-terrain-case"><input type="checkbox" name="aller_retour" value="1"{% if aller_retour %} checked{% endif %}> Inclure le retour</label>
             <div class="ia-terrain-actions">
                 <button class="ia-bouton" type="submit" name="action" value="carburant">Estimer le coût</button>
-                {% if routage %}<button class="ia-bouton ia-bouton-secondaire" type="submit" name="action" value="distance">Calculer la distance routière</button>{% endif %}
+                {% if routage %}<button class="ia-bouton ia-bouton-secondaire" type="submit" name="action" value="distance">Calculer la distance avec OpenStreetMap</button>{% endif %}
             </div>
         </form>
         {% if erreur %}<p role="alert">{{ erreur }}</p>{% endif %}
-        {% if distance_calculee %}<p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Elle peut différer du trajet Google Maps.</p>{% endif %}
+        {% if distance_calculee %}<p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. <a href="https://www.openstreetmap.org/fixthemap">Signaler un problème de carte</a>.</p>{% endif %}
         {% if carburant %}
         <p class="ia-terrain-cout" role="status"><strong>{{ carburant[1] }} $ CA</strong> · {{ carburant[0] }} L pour {{ 'l’aller-retour' if aller_retour else 'l’aller' }}.</p>
         {% else %}
-        <p class="ia-terrain-source">Reportez la distance affichée par Google Maps et indiquez la consommation du véhicule et le prix à la pompe.</p>
+        <p class="ia-terrain-source">Indiquez la consommation du véhicule et le prix à la pompe.{% if routage %} Si la distance est vide, l’estimation la calcule avec OpenStreetMap.{% else %} Saisissez aussi la distance routière.{% endif %}</p>
         {% endif %}
         <p><a href="https://www.regie-energie.qc.ca/fr/prix-produits-petroliers" target="_blank" rel="noopener noreferrer">Consulter les prix à la pompe de la Régie de l’énergie</a></p>
     </section>
@@ -161,8 +174,7 @@
         {% endif %}
         {% endif %}
         <div class="ia-terrain-actions">
-            <a href="https://montreal.ca/entraves-travaux/entraves" target="_blank" rel="noopener noreferrer">Consulter les entraves et travaux</a>
-            <a href="https://montreal.ca/services/carte-du-reseau-de-camionnage" target="_blank" rel="noopener noreferrer">Vérifier le réseau de camionnage</a>
+            <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=selection or none, adresse=vue.adresse_voisine, action='entraves') }}" target="_blank" rel="noopener noreferrer">Consulter les entraves et travaux</a>
         </div>
         <p class="ia-terrain-source">Sur place, vérifiez la signalisation et les restrictions de stationnement en vigueur.</p>
     </section>
@@ -174,5 +186,6 @@
         <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-info-travaux">entraves et travaux</a>.
     </p>
 </div>
+{% if points_carte %}<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>{% endif %}
 {% if disponible %}<script type="module" src="{{ lien('infoarbo.static', filename='terrain.mjs') }}"></script>{% endif %}
 {% endblock %}

@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from flask import Blueprint, abort, jsonify, render_template, request, send_file, url_for
+from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
 
 from .apercu import lire_apercu
 from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
@@ -106,6 +106,10 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                 abort(503)
 
         lieu = vue["lieu"] if vue else None
+        action = request.args.get("action")
+        if action == "entraves" and lieu:
+            return redirect(terrain.lien_entraves(lieu))
+
         liens = terrain.liens_navigation(lieu)
         point = lieu["coordonnees"] if lieu else None
         donnees = chemins.get("donnees")
@@ -116,28 +120,30 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, UnicodeError, csv.Error, KeyError):
                 pass
 
-        service = os.getenv("INFOARBO_OSRM_URL")
+        service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
         distance, consommation, prix = (request.args.get(champ, "").strip()[:12]
                                        for champ in ("distance", "consommation", "prix"))
         aller_retour = request.args.get("aller_retour") == "1"
-        action = request.args.get("action")
         distance_calculee = False
         erreur = None
-        if action == "distance" and point and service:
+        estimer = action == "carburant"
+        distance_manquante = estimer and not distance and terrain.calculer_carburant("0", consommation, prix, False) is not None
+        if point and (action == "distance" or distance_manquante):
             try:
                 distance = terrain.distance_routiere(service, point)
                 distance_calculee = True
             except (OSError, ValueError, KeyError, TypeError, IndexError):
-                erreur = "Distance routière indisponible. Saisissez celle indiquée dans Google Maps."
+                erreur = "Distance routière indisponible. Saisissez une distance pour estimer le coût."
         carburant = terrain.calculer_carburant(distance, consommation, prix, aller_retour) if liens else None
-        if liens and action == "carburant" and carburant is None:
+        if liens and estimer and carburant is None and erreur is None:
             erreur = "Indiquez une distance valide, une consommation et un prix au litre supérieurs à zéro."
 
         return rendu("infoarbo/terrain.html", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, selection=selection, disponible=disponible, vue=vue, liens=liens,
+                     points_carte=terrain.points_carte(vue),
                      travaux=travaux, depart=terrain.DEPART, distance=distance, consommation=consommation, prix=prix,
                      aller_retour=aller_retour, carburant=carburant, erreur=erreur, distance_calculee=distance_calculee,
-                     routage=bool(service and point), rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
+                     routage=bool(point), rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")
     def consulter(nom):

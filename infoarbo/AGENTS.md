@@ -29,7 +29,7 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - `terrain.py` prépare l’index de recherche à partir de la dernière
   capture et des adresses municipales. La vue de terrain lit les
   entraves depuis le fichier synchronisé et estime le coût du trajet
-  selon la consommation et le prix indiqués.
+  à partir de la distance OSRM, de la consommation et du prix indiqués.
 
 ## Conventions de modification
 
@@ -78,6 +78,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   d’emplacement et la date de capture. Distingue la coordonnée d’un arbre
   de celle d’une adresse et conserve l’adresse choisie pendant la sélection
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
+- Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
+  Interroge OSRM lors d’un calcul demandé et respecte la limite du routeur
+  public. Utilise l’identifiant d’adresse municipal pour le lien des entraves.
 
 ## Commandes de travail
 

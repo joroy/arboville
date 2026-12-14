@@ -99,6 +99,9 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "6,60 $ CA", "4,00 L", "2022-06-01",
                   "origin=6960+avenue+Darlington", "map_action=pano", 'name="aller_retour" value="1" checked'):
         assert texte in reponse.get_data(as_text=True)
+    page = reponse.get_data(as_text=True)
+    assert 'aria-label="Carte OpenStreetMap des résultats"' in page
+    assert "Voir le point sur la carte" not in page and "camionnage" not in page
     parc = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:2"}).get_data(as_text=True)
     assert "Parc du quartier" in parc and "destination=45.440000%2C-73.650000" in parc
     assert client.get("/infoarbo/telecharger/.terrain.sqlite3").status_code == 404
@@ -135,6 +138,38 @@ def test_distance_utilise_le_point_de_l_adresse_si_necessaire(portail_terrain, m
     page = client.get("/infoarbo/terrain", query_string={"q": "75", "action": "distance"}).get_data(as_text=True)
     assert "Coordonnées de l’adresse" in page and 'name="distance" value="12.56"' in page
     assert requetes == ["https://osrm.example/route/v1/driving/-73.632465,45.510334;-73.570000,45.459200?overview=false"]
+
+
+def test_estimation_utilise_osrm_par_defaut(portail_terrain, monkeypatch, tmp_path):
+    client, _ = portail_terrain
+    monkeypatch.delenv("INFOARBO_OSRM_URL", raising=False)
+    monkeypatch.setattr(terrain, "gettempdir", lambda: tmp_path)
+    requetes = []
+
+    def repondre(url):
+        requetes.append(url)
+        return {"code": "Ok", "routes": [{"distance": 12500}]}
+
+    monkeypatch.setattr(terrain, "lire_json", repondre)
+    reponse = client.get("/infoarbo/terrain", query_string={
+        "q": "75", "consommation": "16", "prix": "1,65", "aller_retour": "1", "action": "carburant",
+    })
+    assert reponse.status_code == 200
+    page = reponse.get_data(as_text=True)
+    assert 'name="distance" value="12.5"' in page and "6,60 $ CA" in page
+    assert "Distance calculée par OSRM" in page
+    assert requetes == [terrain.OSRM_PUBLIC + "/route/v1/driving/-73.632465,45.510334;-73.570000,45.459200?overview=false"]
+
+
+def test_osrm_public_limite_la_frequence(tmp_path, monkeypatch):
+    monkeypatch.setattr(terrain, "gettempdir", lambda: tmp_path)
+    monkeypatch.setattr(terrain, "monotonic", iter([10.0, 10.5, 11.0]).__next__)
+    with terrain.limiter_osrm_public():
+        pass
+    with pytest.raises(BlockingIOError), terrain.limiter_osrm_public():
+        pass
+    with terrain.limiter_osrm_public():
+        pass
 
 
 @pytest.mark.parametrize("reponse_osrm", [None, b'{"code":"NoRoute","routes":[]}', b"reponse non JSON"])
@@ -176,7 +211,30 @@ def test_liens_navigation_selon_la_localisation(civique, rue, point, destination
         assert parse_qs(trajet.query) == {"api": ["1"], "origin": ["6960 avenue Darlington, Montréal, QC"],
                                           "destination": [destination], "travelmode": ["driving"]}
         assert ("panorama" in liens) == (point is not None)
-        assert ("point" in liens) == (point is not None)
+        assert "point" not in liens
+
+
+@pytest.mark.parametrize("civique_api,filtre", [("12", {"location": ["AR00000001-12"]}),
+                                              ("573", {"q": ["Rue de l’Église"]})])
+def test_lien_entraves_filtre_sur_l_adresse(portail_terrain, monkeypatch, civique_api, filtre):
+    client, _ = portail_terrain
+
+    def simuler_montreal(url):
+        assert parse_qs(urlsplit(url).query) == {"q": ["12 Rue de l’Église"]}
+        return {"items": [
+            {"id": "AR00000002-12", "houseNumber": "12", "street": {"fullStreetName": {"nameFr": "Rue de l’Église"}},
+             "coordinates": {"lat": 45.52, "lon": -73.50}},
+            {"id": "AR00000001-12", "houseNumber": civique_api,
+             "street": {"fullStreetName": {"nameFr": "Rue de l'Église"}},
+             "coordinates": {"lat": 45.45905, "lon": -73.57002}},
+        ]}
+
+    monkeypatch.setattr(terrain, "lire_json", simuler_montreal)
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:1", "action": "entraves"})
+    assert reponse.status_code == 302
+    destination = urlsplit(reponse.location)
+    assert destination.netloc == "montreal.ca" and destination.path == "/entraves-travaux/entraves"
+    assert parse_qs(destination.query) == {**filtre, "page": ["1"]}
 
 
 @pytest.mark.parametrize(("distance", "consommation", "prix", "retour", "attendu"), (

@@ -920,6 +920,14 @@
     margin-block: 0.85rem;
 }
 
+.ia-terrain-carte {
+    z-index: 0;
+    height: clamp(15rem, 40vh, 25rem);
+    margin-block: 0.8rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.4rem;
+}
+
 .ia-terrain-panneau {
     padding: clamp(0.8rem, 2.5vw, 1.45rem);
     border: 1px solid var(--ia-bordure);

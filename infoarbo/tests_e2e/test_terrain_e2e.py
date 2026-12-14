@@ -1,3 +1,4 @@
+from base64 import b64decode
 import csv
 import hashlib
 from pathlib import Path
@@ -9,6 +10,7 @@ from playwright.sync_api import expect
 import pytest
 from werkzeug.serving import make_server
 
+from ckanext.infoarbo import terrain
 from ckanext.infoarbo.local import creer_app
 
 
@@ -78,6 +80,14 @@ def base_url(tmp_path_factory):
         serveur.server_close()
 
 
+@pytest.fixture(autouse=True)
+def simuler_tuiles_osm(page):
+    tuile = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/kgAAAAASUVORK5CYII=")
+    page.context.route("https://tile.openstreetmap.org/**", lambda route: route.fulfill(
+        content_type="image/png", body=tuile,
+    ))
+
+
 @pytest.mark.parametrize("largeur", (390, 1280), ids=("mobile", "ordinateur"))
 def test_selection_et_preparation_du_trajet(page, largeur):
     page.set_viewport_size({"width": largeur, "height": 860})
@@ -86,11 +96,15 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("42")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(2)
     page.get_by_role("link", name="Érable argenté · nº 42").click()
 
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
     expect(page.get_by_text("Capture arboricole du 2026-12-07 20:24, heure de Montréal.")).to_be_visible()
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(1)
+    expect(carte.get_by_role("link", name="Contributeurs d’OpenStreetMap")).to_be_visible()
 
     lien = page.get_by_role("link", name="Voir dans Street View")
     panorama = urlsplit(lien.get_attribute("href"))
@@ -120,7 +134,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     assert page.evaluate("document.documentElement.scrollWidth") == largeur
 
 
-def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
+def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     page.goto("/infoarbo/terrain")
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
     page.get_by_role("button", name="Rechercher").click()
@@ -129,7 +143,22 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
     expect(page.get_by_role("heading", name="Arbres à proximité")).to_be_visible()
     expect(page.get_by_role("heading", name="14 rue de l'Église")).to_be_visible()
     expect(page.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
-    expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_be_visible()
+    expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_have_count(0)
+
+    def simuler_montreal(url):
+        assert parse_qs(urlsplit(url).query) == {"q": ["14 rue de l'Église"]}
+        return {"items": [{"id": "AR00000001-14", "houseNumber": "14",
+                           "street": {"fullStreetName": {"nameFr": "rue de l’Église"}},
+                           "coordinates": {"lat": 45.4593, "lon": -73.57002}}]}
+
+    monkeypatch.setattr(terrain, "lire_json", simuler_montreal)
+    lien = page.get_by_role("link", name="Consulter les entraves et travaux")
+    expect(lien).to_be_visible()
+    redirection = page.request.get(lien.get_attribute("href"), max_redirects=0)
+    assert redirection.status == 302
+    destination = urlsplit(redirection.headers["location"])
+    assert destination.netloc == "montreal.ca"
+    assert parse_qs(destination.query) == {"location": ["AR00000001-14"], "page": ["1"]}
 
     page.get_by_role("link", name="Érable argenté · nº 42").click()
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
@@ -143,6 +172,23 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page):
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")
+
+
+def test_estimer_carburant_avec_distance_openstreetmap(page, monkeypatch, tmp_path):
+    monkeypatch.delenv("INFOARBO_OSRM_URL", raising=False)
+    monkeypatch.setattr(terrain, "gettempdir", lambda: tmp_path)
+
+    def simuler_osrm(url):
+        assert url.startswith(terrain.OSRM_PUBLIC + "/route/v1/driving/")
+        return {"code": "Ok", "routes": [{"distance": 12500}]}
+
+    monkeypatch.setattr(terrain, "lire_json", simuler_osrm)
+    page.goto("/infoarbo/terrain?q=12+rue+de+l%27eglise")
+    page.get_by_label("Consommation du véhicule (L/100 km)").fill("16")
+    page.get_by_label("Prix du carburant ($/L)").fill("1,65")
+    page.get_by_role("button", name="Estimer le coût").click()
+    expect(page.get_by_label("Distance routière à l’aller (km)")).to_have_value("12.5")
+    expect(page.get_by_role("status")).to_have_text("3,30 $ CA · 2,00 L pour l’aller.")
 
 
 def test_suggestion_emplacement_au_clavier(page):

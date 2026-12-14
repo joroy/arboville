@@ -1,12 +1,17 @@
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 import csv
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from fcntl import LOCK_EX, LOCK_NB, flock
 from itertools import chain
 import json
 from math import cos, hypot, isfinite, radians
+import os
+from pathlib import Path
 import re
 import sqlite3
+from tempfile import gettempdir
+from time import monotonic
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -19,6 +24,8 @@ FICHIER_ENTRAVES = "entraves-travaux-en-cours.csv"
 MONTREAL = ZoneInfo("America/Toronto")
 DEPART = "6960 avenue Darlington, Montréal, QC"
 COORDONNEES_DEPART = (45.510334, -73.632465)
+OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
+SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
 RAYON_ARBRES = 100
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
@@ -266,7 +273,8 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
 
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
                 "adresse_voisine": adresse_reference["id"] if voisins else None,
-                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_affiches, "adresses": adresses,
+                "lieu": lieu, "arbre": arbre_choisi, "arbres": arbres_affiches,
+                "adresses": [dict(adresse) for adresse in adresses],
                 "voisins": bool(voisins), "limite": len(arbres) > MAX_RESULTATS}
 
 
@@ -284,9 +292,67 @@ def liens_navigation(lieu):
     })}
     if point:
         repere = f"{point[0]:.6f},{point[1]:.6f}"
-        resultat["point"] = cartes + "search/?" + urlencode({"api": 1, "query": repere})
         resultat["panorama"] = cartes + "@?" + urlencode({"api": 1, "map_action": "pano", "viewpoint": repere})
     return resultat
+
+
+def points_carte(vue):
+    if not vue:
+        return []
+    lieu = vue["lieu"]
+    lieux = [lieu] if lieu else [*vue["adresses"], *vue["arbres"]]
+    points = []
+    for entree in lieux:
+        point = entree.get("coordonnees") or coordonnees(entree["latitude"], entree["longitude"])
+        if point:
+            adresse = " ".join(partie for partie in (entree["civique"], entree["rue"]) if partie)
+            libelle = adresse or entree.get("parc") or "Arbre recensé"
+            if entree.get("numero"):
+                libelle += f" · nº {entree['numero']}"
+            points.append({"position": point, "libelle": libelle})
+    return points
+
+
+def lire_json(url):
+    requete = Request(url, headers={"User-Agent": "InfoArbo/1.0 (+https://github.com/joroy/arboville)",
+                                    "Accept": "application/json"})
+    with urlopen(requete, timeout=3) as reponse:
+        return json.loads(reponse.read(64 * 1024))
+
+
+def lieu_municipal(lieu):
+    civique = re.match(r"[0-9]{1,7}[a-zA-Z]?", lieu["civique"])
+    rue, point = lieu["rue"], lieu["coordonnees"]
+    if not civique or not rue:
+        return None
+    numero = cle_civique(civique[0]) or civique[0]
+    try:
+        reponse = lire_json(SITE_ENTRAVES + "/api/suggestions?" + urlencode({"q": f"{numero} {rue}"}))
+        candidats = {}
+        for entree in reponse["items"]:
+            identifiant = entree["id"]
+            voie = entree["street"]["fullStreetName"]["nameFr"]
+            if (cle_civique(entree["houseNumber"]) != cle_civique(numero)
+                    or cle_rue(voie) != cle_rue(rue) or entree.get("local")
+                    or not re.fullmatch(r"[A-Za-z0-9-]{1,80}", identifiant)):
+                continue
+            position = entree["coordinates"]
+            coord = coordonnees(position["lat"], position["lon"])
+            if coord:
+                candidats[identifiant] = distance_metres(point, *coord) if point else 0
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not candidats or (not point and len(candidats) != 1):
+        return None
+    identifiant = min(candidats, key=candidats.get)
+    return identifiant if candidats[identifiant] <= RAYON_ENTRAVES else None
+
+
+def lien_entraves(lieu):
+    identifiant = lieu_municipal(lieu)
+    mot_cle = lieu["rue"] or lieu.get("parc")
+    parametres = {"location": identifiant} if identifiant else {"q": mot_cle} if mot_cle else {}
+    return SITE_ENTRAVES + "/entraves?" + urlencode({**parametres, "page": 1})
 
 
 def entraves_proches(chemin, point, maintenant=None):
@@ -316,14 +382,30 @@ def entraves_proches(chemin, point, maintenant=None):
     return {"date": date_source.strftime("%Y-%m-%d %H:%M"), "entraves": entraves[:8]}
 
 
+@contextmanager
+def limiter_osrm_public():
+    chemin = Path(gettempdir()) / f"infoarbo-osrm-{os.getuid()}.lock"
+    descripteur = os.open(chemin, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descripteur, "r+", encoding="ascii") as verrou:
+        flock(verrou, LOCK_EX | LOCK_NB)
+        precedent = verrou.read(32)
+        maintenant = monotonic()
+        if precedent and 0 <= maintenant - float(precedent) < 1:
+            raise BlockingIOError("Le service de routage est limité à une requête par seconde.")
+        verrou.seek(0)
+        verrou.write(str(maintenant))
+        verrou.truncate()
+        verrou.flush()
+        yield
+
+
 def distance_routiere(service, point):
     lat, lon = COORDONNEES_DEPART
     dest_lat, dest_lon = point
     trajet = f"{lon:.6f},{lat:.6f};{dest_lon:.6f},{dest_lat:.6f}"
-    requete = Request(f"{service.rstrip('/')}/route/v1/driving/{trajet}?overview=false",
-                      headers={"User-Agent": "InfoArbo/0.1"})
-    with urlopen(requete, timeout=3) as reponse:
-        resultat = json.loads(reponse.read(64 * 1024))
+    service = service.rstrip("/")
+    with limiter_osrm_public() if service == OSRM_PUBLIC else nullcontext():
+        resultat = lire_json(f"{service}/route/v1/driving/{trajet}?overview=false")
     distance = float(resultat["routes"][0]["distance"])
     if resultat["code"] != "Ok" or not isfinite(distance) or distance < 0:
         raise ValueError("Distance routière indisponible.")

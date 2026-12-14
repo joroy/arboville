@@ -1,3 +1,5 @@
+import { ajouterFondOpenStreetMap } from "./carte-osm.mjs";
+
 const formulaire = document.querySelector(".ia-terrain-recherche[data-suggestions]");
 const champ = formulaire.querySelector("#terrain-recherche");
 const liste = formulaire.querySelector("#terrain-suggestions");
@@ -101,3 +103,20 @@ champ.addEventListener("keydown", (evenement) => {
         option.scrollIntoView({ block: "nearest" });
     }
 });
+
+const conteneurCarte = document.querySelector("[data-points-terrain]");
+if (conteneurCarte && window.L) {
+    const L = window.L;
+    const points = JSON.parse(conteneurCarte.dataset.pointsTerrain);
+    const carte = L.map(conteneurCarte, { maxZoom: 19, scrollWheelZoom: false, zoomControl: false });
+    carte.fitBounds(points.map(({ position }) => position), { maxZoom: 17, padding: [24, 24] });
+    L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
+    ajouterFondOpenStreetMap(carte, document.querySelector("[data-statut-tuiles]"));
+
+    for (const { position, libelle } of points) {
+        const texte = document.createElement("span");
+        texte.textContent = libelle;
+        L.circleMarker(position, { radius: 8, color: "#fff", weight: 2, fillColor: "#a6192e", fillOpacity: 1 })
+            .bindPopup(texte).addTo(carte);
+    }
+}

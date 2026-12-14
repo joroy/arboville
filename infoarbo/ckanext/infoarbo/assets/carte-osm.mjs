@@ -2,6 +2,19 @@ const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD").
 const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
 
+export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
+    const fond = window.L.tileLayer(tuilesOSM, {
+        attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
+    });
+    let tuilesRecues = false;
+    fond.on("tileload", () => {
+        tuilesRecues = true;
+        indicationTuiles.hidden = true;
+    });
+    fond.on("tileerror", () => { indicationTuiles.hidden = tuilesRecues; });
+    fond.addTo(carte);
+}
+
 function dansIntervalle(valeur, minimum, maximum) {
     return (minimum === null || (valeur != null && valeur >= minimum)) &&
         (maximum === null || (valeur != null && valeur <= maximum));
@@ -69,16 +82,7 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     ajuster(limites);
     L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
     L.control.scale({ imperial: false }).addTo(carte);
-    const fond = L.tileLayer(tuilesOSM, {
-        attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
-    });
-    let tuilesRecues = false;
-    fond.on("tileload", () => {
-        tuilesRecues = true;
-        indicationTuiles.hidden = true;
-    });
-    fond.on("tileerror", () => { indicationTuiles.hidden = tuilesRecues; });
-    fond.addTo(carte);
+    ajouterFondOpenStreetMap(carte, indicationTuiles);
     if (quartiers.length) {
         L.geoJSON(quartiers, { interactive: false, style: { color: "#6a7f80", weight: 1, opacity: 0.55, fill: false } }).addTo(carte);
     }
