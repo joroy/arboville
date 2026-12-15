@@ -907,16 +907,29 @@
     border-bottom: 1px solid var(--ia-bordure);
 }
 
-.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) span {
+.ia-terrain .ia-terrain-resultats span {
     display: block;
     color: var(--ia-neutre);
 }
 
+.ia-terrain-travaux {
+    margin-block: 0.4rem 0;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+
+.ia-terrain-travaux > li:last-child {
+    border-bottom: 0;
+}
+
+.ia-terrain-horaire {
+    margin: 0;
+    color: var(--ia-neutre);
+}
+
 .ia-terrain-impacts {
-    display: grid;
-    gap: 0.35rem;
-    margin: 0.35rem 0 0;
-    padding-inline-start: 1.25rem;
+    margin: 0.15rem 0 0;
+    padding-inline-start: 1.1rem;
 }
 
 .ia-terrain-actions {
@@ -933,6 +946,21 @@
     margin-block: 0.8rem;
     border: 1px solid var(--ia-bordure);
     border-radius: 0.4rem;
+}
+
+.ia-terrain-carte .ia-terrain-etiquette {
+    padding: 0;
+}
+
+.ia-terrain-carte .ia-terrain-etiquette a {
+    display: block;
+    padding: 0.2rem 0.4rem;
+    color: var(--ia-encre);
+}
+
+.ia-terrain-carte .ia-terrain-etiquette a[aria-current="true"] {
+    color: #fff;
+    background: #005eb8;
 }
 
 .ia-terrain-panneau {

@@ -12,7 +12,7 @@ import re
 import sqlite3
 from tempfile import gettempdir
 from time import monotonic, sleep
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
@@ -22,6 +22,10 @@ from .apercu import normaliser
 INDEX_TERRAIN = ".terrain.sqlite3"
 FICHIER_ENTRAVES = "entraves-travaux-en-cours.csv"
 FICHIER_IMPACTS = "impacts-entraves-travaux-en-cours.csv"
+JOURS_ENTRAVES = (
+    ("mon", "lundi"), ("tue", "mardi"), ("wed", "mercredi"), ("thu", "jeudi"),
+    ("fri", "vendredi"), ("sat", "samedi"), ("sun", "dimanche"),
+)
 CHAMPS_IMPACTS = (
     ("streetimpacttype", "Chaussée"),
     ("sidewalk_blockedtype", "Trottoir"),
@@ -37,7 +41,6 @@ COORDONNEES_DEPART = (45.510334, -73.632465)
 OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
 SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
 RAYON_ARBRES = 50
-ARBRES_PAR_PAGE = 2
 MAX_ARBRES_PROCHES = 10
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
@@ -260,7 +263,7 @@ def arbres_voisins(base, point):
     return [{**arbre, "distance": int(distance)} for distance, arbre in voisins]
 
 
-def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
+def rechercher(chemin, recherche, selection, adresse_id=None):
     with ouvrir_index(chemin) as base:
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
@@ -309,15 +312,7 @@ def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
                     lieu["coordonnees_adresse"] = True
             lieu["coordonnees"] = point
 
-        proximite = None
-        if voisins:
-            voisins_affiches = voisins[:MAX_ARBRES_PROCHES]
-            total = len(voisins_affiches)
-            pages = (total + ARBRES_PAR_PAGE - 1) // ARBRES_PAR_PAGE
-            page = min(max(1, page), pages)
-            debut = (page - 1) * ARBRES_PAR_PAGE
-            proximite = {"adresse": adresse_reference, "page": page, "pages": pages, "total": total,
-                         "arbres": voisins_affiches[debut:debut + ARBRES_PAR_PAGE]}
+        proximite = {"adresse": adresse_reference, "arbres": voisins[:MAX_ARBRES_PROCHES]} if voisins else None
 
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
                 "adresse_voisine": adresse_reference["id"] if adresse_reference else None,
@@ -369,8 +364,14 @@ def points_carte(vue):
                 libelle = "Arbre recensé"
             if entree.get("numero"):
                 libelle += f" · nº {entree['numero']}"
-            points.append({"position": point, "libelle": libelle, "voisin": "distance" in entree,
-                           "selectionne": selectionne})
+            voisin = "distance" in entree
+            marqueur = {"position": point, "libelle": libelle, "voisin": voisin, "selectionne": selectionne}
+            if voisin:
+                sigle = entree["sigle"].upper()[:4] or "Sigle inconnu"
+                dhp = entree["dhp"].removesuffix(".0").replace(".", ",")
+                marqueur["etiquette"] = f"{sigle} ({dhp + ' cm' if dhp else 'DHP inconnu'})"
+                marqueur["selection"] = f"{vue['empreinte']}:{entree['id']}"
+            points.append(marqueur)
     return points
 
 
@@ -438,6 +439,35 @@ def lire_impacts(chemin, demandes):
     }
 
 
+def horaires_entrave(ligne):
+    groupes = {}
+    for code, jour in JOURS_ENTRAVES:
+        prefixe = f"duration_days_{code}_"
+        if ligne.get(prefixe + "active") != "t":
+            continue
+        if ligne.get(prefixe + "all_day_round") == "t":
+            plage = "toute la journée"
+        else:
+            try:
+                debut = datetime.strptime(ligne.get(prefixe + "start_time") or "", "%H:%M")
+                fin = datetime.strptime(ligne.get(prefixe + "end_time") or "", "%H:%M")
+            except ValueError:
+                plage = "· heures non précisées"
+            else:
+                plage = f"de {debut.hour} h {debut.minute:02d} à {fin.hour} h {fin.minute:02d}"
+                if fin < debut:
+                    plage += " le lendemain"
+        groupes.setdefault(plage, []).append(jour)
+
+    semaine = tuple(jour for _, jour in JOURS_ENTRAVES)
+    noms = {semaine: "Tous les jours", semaine[:5]: "En semaine", semaine[5:]: "Fin de semaine"}
+    horaires = []
+    for plage, jours in groupes.items():
+        libelle = noms.get(tuple(jours)) or " et ".join(filter(None, (", ".join(jours[:-1]), jours[-1]))).capitalize()
+        horaires.append(f"{libelle} {plage}")
+    return horaires
+
+
 def entraves_proches(chemin, point, maintenant=None):
     if not chemin or not point or not chemin.is_file():
         return None
@@ -458,9 +488,12 @@ def entraves_proches(chemin, point, maintenant=None):
             except ValueError:
                 continue
             if debut.tzinfo is not None and fin.tzinfo is not None and debut <= maintenant <= fin:
+                permis = (ligne["permit_permit_id"] or "").strip()
+                carte_permis = f"https://services.montreal.ca/cartes/entraves/{quote(permis, safe='')}" if permis else None
                 entraves.append({"id": (ligne.get("id") or "").strip(),
                                  "distance": round(distance), "rue": ligne["occupancy_name"],
-                                 "motif": ligne["reason_category"], "permis": ligne["permit_permit_id"],
+                                 "motif": ligne["reason_category"], "permis": permis, "carte_permis": carte_permis,
+                                 "horaires": horaires_entrave(ligne),
                                  "fin": fin.astimezone(MONTREAL).strftime("%Y-%m-%d")})
     entraves.sort(key=lambda entree: entree["distance"])
     proches = entraves[:8]

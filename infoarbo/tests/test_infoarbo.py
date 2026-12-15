@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from zipfile import ZipFile
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import to_hex
@@ -98,12 +99,14 @@ class TestInfoArbo:
         path.write_text(script, encoding="utf-8")
         path.chmod(0o755)
 
-    def substitute_wget(self, content, exit_code=0):
-        source = self.root / "source.csv"
-        source.write_bytes(content)
+    def substitute_wget(self, content, exit_code=0, sources=None):
+        fichiers = {"arbres-publics.csv": content, "canopee-2019.zip": "archive simulée".encode(), **(sources or {})}
+        telechargements = self.root / "sources-distantes"
+        telechargements.mkdir(exist_ok=True)
+        for nom, donnees in fichiers.items():
+            (telechargements / nom).write_bytes(donnees)
         (self.root / "urls.txt").write_text(
-            "https://example.invalid/arbres-publics.csv\n"
-            "https://example.invalid/canopee-2019.zip\n"
+            "".join(f"https://example.invalid/{nom}\n" for nom in fichiers)
         )
         self.executable(
             "wget",
@@ -115,11 +118,7 @@ class TestInfoArbo:
             'while IFS= read -r url; do\n'
             '    fichier=${url##*/}\n'
             '    printf "%s\\n" "$fichier" >> telechargements.log\n'
-            '    case "$fichier" in\n'
-            '        arbres-publics.csv) cp source.csv "$4/$fichier" ;;\n'
-            '        canopee-2019.zip) printf "archive simulée" > "$4/$fichier" ;;\n'
-            '        *) exit 1 ;;\n'
-            '    esac\n'
+            '    cp -- "sources-distantes/$fichier" "$4/$fichier"\n'
             'done\n'
             'test -n "$fichier"\n'
             f"exit {exit_code}\n",
@@ -141,6 +140,13 @@ class TestInfoArbo:
             "    assert classeur.active.oddHeader.center.text\n"
             "    (Path(sys.argv[6]) / chemin.with_suffix('.pdf').name).write_bytes(b'%PDF-1.7')\n"
         ))
+
+    def preparer_publication(self):
+        for nom in ("graphiques.py", "suivi.py", "suivi.sql", "siglenom.py", "publication.sql", "statistiques.sql", "analyses.sql"):
+            shutil.copyfile(PROJECT / nom, self.root / nom)
+        shutil.copytree(PROJECT / "references", self.root / "references")
+        self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
+        self.substitute_libreoffice()
 
     def test_installe_les_dependances_manquantes_et_peut_rejouer(self):
         shutil.copyfile(PROJECT / "deps.sh", self.root / "deps.sh")
@@ -191,6 +197,37 @@ class TestInfoArbo:
         self.command("just", "sync", str(destination), "canopee-2019.zip")
         assert [path.name for path in destination.iterdir()] == ["canopee-2019.zip"]
         self.command("just", "sync", str(destination), "inconnu.csv", succeeds=False)
+
+    def test_sync_daily_actualise_uniquement_les_entraves_et_leurs_impacts(self):
+        travaux = {"entraves-travaux-en-cours.csv": b"permis\n1\n",
+                   "impacts-entraves-travaux-en-cours.csv": b"permis,impact\n1,voie\n"}
+        self.substitute_wget(inventory_csv({"DHP": 10}), sources=travaux)
+        donnees = self.root / "data"
+        releve = donnees / "arbres-publics.csv"
+        releve.write_bytes(inventory_csv({"DHP": 20}))
+
+        self.command("just", "sync-daily")
+
+        assert (self.root / "telechargements.log").read_text().splitlines() == list(travaux)
+        assert {nom: (donnees / nom).read_bytes() for nom in travaux} == travaux
+        assert releve.read_bytes() == inventory_csv({"DHP": 20})
+        assert not list(self.snapshots.iterdir())
+        assert not (donnees / "infoarbo.duckdb").exists()
+        assert not (self.root / "result").exists()
+
+    def test_sync_weekly_s_arrete_si_le_releve_est_invalide(self):
+        self.substitute_wget(b"EMP_NO,DHP\n42,30\n")
+        releve = self.root / "data" / "arbres-publics.csv"
+        contenu = inventory_csv({"DHP": 20})
+        releve.write_bytes(contenu)
+
+        self.command("just", "sync-weekly", succeeds=False)
+
+        assert (self.root / "telechargements.log").read_text().splitlines() == ["arbres-publics.csv"]
+        assert releve.read_bytes() == contenu
+        assert not list(self.snapshots.iterdir())
+        assert not (releve.parent / "infoarbo.duckdb").exists()
+        assert not (self.root / "result").exists()
 
     def test_archive_deux_captures_horodatees(self):
         content = inventory_csv({"DHP": 10})
@@ -722,11 +759,7 @@ class TestInfoArbo:
         assert {p.name: p.read_bytes() for p in dossier.iterdir()} == exports
 
     def test_publier_avec_des_dossiers_configures(self):
-        for nom in ("graphiques.py", "suivi.py", "suivi.sql", "siglenom.py", "publication.sql", "statistiques.sql", "analyses.sql"):
-            shutil.copyfile(PROJECT / nom, self.root / nom)
-        shutil.copytree(PROJECT / "references", self.root / "references")
-        self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
-        self.substitute_libreoffice()
+        self.preparer_publication()
 
         contenu = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "Sigle": "ACSAQ", "DHP": 30,
                                  "Essence_latin": "Acer saccharum", "Essence_fr": "Érable à sucre",
@@ -776,6 +809,60 @@ class TestInfoArbo:
         assert index.read_bytes() == index_valide
         assert pdf.read_bytes() == b"%PDF-1.7"
         assert list(destination.glob(".publication.*")) == []
+
+    def test_sync_weekly_ingere_et_publie_la_derniere_capture_meme_apres_une_relance(self):
+        self.preparer_publication()
+        ancienne_date = "20231201T120000000000000"
+        actuelle_date = "20240101T120000000000000"
+        ancienne = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "DHP": 60, "Sigle": "QURU"})
+        contenu = inventory_csv({"ARROND": 24, "ARROND_NOM": "Lachine", "DHP": 30, "Sigle": "ACSA",
+                                 "Essence_latin": "Acer saccharum", "Essence_fr": "Érable à sucre",
+                                 "Longitude": -73.67, "Latitude": 45.43})
+        archive = self.archive(ancienne_date, ancienne)
+        donnees = self.root / "data"
+        releve = donnees / "arbres-publics.csv"
+        releve.write_bytes(ancienne)
+        canopee = io.BytesIO()
+        geometrie = {"type": "Polygon", "coordinates": [[
+            [-73.68, 45.42], [-73.66, 45.42], [-73.66, 45.44], [-73.68, 45.44], [-73.68, 45.42],
+        ]]}
+        quartiers = {"type": "FeatureCollection", "features": [{
+            "type": "Feature", "geometry": geometrie, "properties": {
+                "no_qr": "1", "nom_qr": "Quartier A", "nom_arr": "Lachine", "nom_mun": "Montréal",
+            },
+        }]}
+        with ZipFile(canopee, "w") as fichier:
+            fichier.writestr("canopee-2019.geojson", json.dumps(quartiers))
+        referentiels = {"canopee-2019.zip": canopee.getvalue(),
+                        "liste-arrondissements.csv": b"Nom officiel,Acronyme\nLachine,LAC\n",
+                        "quartierreferencehabitation.geojson": json.dumps(quartiers).encode(),
+                        "adresses.csv": (b"ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
+                                         b"12,12,X,boulevard,,Saint-Joseph,45.43001,-73.67\n")}
+        self.substitute_wget(contenu, sources={**referentiels, "entraves-travaux-en-cours.csv": b"permis\n"})
+        self.database = donnees / "infoarbo.duckdb"
+        destination = self.root / "publication locale"
+        commande = ("just", "--set", "PUBLICATION_DIR", str(destination), "sync-weekly")
+
+        self.command(*commande, f"{actuelle_date}Z")
+        self.command(*commande, f"{actuelle_date}Z")
+        self.command(*commande, f"{ancienne_date}Z")
+
+        telechargements = (self.root / "telechargements.log").read_text().splitlines()
+        assert telechargements == ["arbres-publics.csv"] + list(referentiels) * 3
+        assert releve.read_bytes() == contenu
+        assert archive.read_bytes() == ancienne
+        archives = sorted(self.snapshots.glob("arbres-publics-*.csv"))
+        assert len(archives) == 2
+        assert archives[-1].read_bytes() == contenu
+        assert self.query("SELECT count(*) FROM captures") == [["2"]]
+        assert self.query("SELECT DHP FROM inventaire ORDER BY DHP") == [["30.0"], ["60.0"]]
+        assert (destination / "canopee-par-quartier.csv").is_file()
+        with (destination / "essences.csv").open(encoding="utf-8", newline="") as fichier:
+            [essence] = csv.DictReader(fichier)
+        assert essence["Sigle"] == "ACSA"
+        assert (destination / "siglenom" / "SigleNom-LAC.pdf").is_file()
+        carte = json.loads((destination / "carte-arbres.json").read_text())
+        assert [point[5] for point in carte["points"]] == [30]
 
     def test_analyses_distinguent_genre_essence_et_conservent_les_lacunes(self):
         def releve(*arbres):

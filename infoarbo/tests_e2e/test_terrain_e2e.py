@@ -46,7 +46,7 @@ def base_url(tmp_path_factory):
              "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
              "DHP": 44, "Longitude": -73.65, "Latitude": 45.44},
             *({"EMP_NO": 500 + distance, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R",
-               "Sigle": "ACSA", "Essence_fr": "Érable argenté", "Essence_latin": "Acer saccharinum", "DHP": 31,
+               "Sigle": "ACSAXX", "Essence_fr": "Érable argenté", "Essence_latin": "Acer saccharinum", "DHP": distance,
                "Longitude": -73.57002, "Latitude": 45.4593 + distance / 111_320}
               for distance in (*range(35, 46), 51)),
         ))
@@ -64,11 +64,18 @@ def base_url(tmp_path_factory):
         "42,42,X,avenue,du,Parc,45.49,-73.60\n",
         encoding="utf-8",
     )
-    (donnees / "entraves-travaux-en-cours.csv").write_text(
-        "id,latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
-        "demande-test,45.4593,-73.57003,Rue de l’Église,Excavation,OCC-TEST,2020-01-01T00:00:00Z,2099-01-01T00:00:00Z\n",
-        encoding="utf-8",
-    )
+    entrave = {"id": "demande-test", "latitude": 45.4593, "longitude": -73.57003,
+               "occupancy_name": "Rue de l’Église", "reason_category": "Excavation",
+               "permit_permit_id": "OCC-2612BO08486405", "duration_start_date": "2020-01-01T00:00:00Z",
+               "duration_end_date": "2099-01-01T00:00:00Z"}
+    for jour in ("mon", "tue", "wed", "thu", "fri"):
+        prefixe = f"duration_days_{jour}_"
+        entrave.update({prefixe + "active": "t", prefixe + "all_day_round": "f",
+                        prefixe + "start_time": "05:00", prefixe + "end_time": "13:00"})
+    with (donnees / "entraves-travaux-en-cours.csv").open("w", encoding="utf-8", newline="") as fichier:
+        ecrivain = csv.DictWriter(fichier, list(entrave))
+        ecrivain.writeheader()
+        ecrivain.writerow(entrave)
     (donnees / "impacts-entraves-travaux-en-cours.csv").write_text(
         "id_request,streetimpacttype,sidewalk_blockedtype,bikepath_blockedtype,name,fromname,toname\n"
         "demande-test,Voie de stationnement obstruée,Aucun impact / non applicable,Barrée,"
@@ -113,9 +120,11 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
     carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
     expect(carte.locator("path.leaflet-interactive")).to_have_count(2)
+    carte.evaluate("element => element.dataset.testSelection = 'même carte'")
     page.get_by_role("link", name="Érable argenté · nº 42").click()
 
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
+    expect(carte).to_have_attribute("data-test-selection", "même carte")
     expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
     intersection = page.get_by_text(f"{RUE_LONGUE}/MONKLAND", exact=True)
     expect(page.get_by_text("Intersection", exact=True)).to_be_visible()
@@ -151,81 +160,103 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     assert page.evaluate("document.documentElement.scrollWidth") == largeur
 
 
-def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
+@pytest.mark.parametrize("largeur", (390, 1280), ids=("mobile", "ordinateur"))
+def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, largeur):
+    page.set_viewport_size({"width": largeur, "height": 860})
     page.goto("/infoarbo/terrain")
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="14 place de l'Église")).to_be_visible()
     page.get_by_role("link", name="14 rue de l'Église").click()
-    expect(page.get_by_role("heading", name="Arbres à proximité")).to_be_visible()
+    expect(page.get_by_role("heading", name="Arbres à proximité")).to_have_count(0)
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_text("Arbre le plus proche du 14 rue de l'Église · 33 m")).to_be_visible()
     expect(page.get_by_text("Acer saccharinum", exact=True)).to_be_visible()
     expect(page.get_by_text("ACSA", exact=True)).to_be_visible()
     expect(page.get_by_text("Coordonnées de l’adresse · 45.459300, -73.570020")).to_be_visible()
     acces = page.get_by_role("region", name="Accès au site")
-    expect(acces.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
+    permis = acces.get_by_role("link", name="Permis OCC-2612BO08486405", exact=True)
+    url_permis = "https://services.montreal.ca/cartes/entraves/OCC-2612BO08486405"
+    expect(permis).to_have_attribute("href", url_permis)
+    page.context.route(url_permis, lambda route: route.fulfill(content_type="text/plain", body="Carte du permis"))
+    with page.expect_popup() as ouverture:
+        permis.click()
+    carte_permis = ouverture.value
+    expect(carte_permis).to_have_url(url_permis)
+    carte_permis.close()
     expect(acces.get_by_text("entre rue A et rue B", exact=False)).to_be_visible()
-    expect(acces.get_by_text("Chaussée · Voie de stationnement obstruée", exact=True)).to_be_visible()
-    expect(acces.get_by_text("Voie cyclable · Barrée", exact=True)).to_be_visible()
+    expect(acces.get_by_text("Chaussée – Voie de stationnement obstruée", exact=True)).to_be_visible()
+    expect(acces.get_by_text("Voie cyclable – Barrée", exact=True)).to_be_visible()
+    expect(acces.get_by_text("En semaine de 5 h 00 à 13 h 00", exact=False)).to_be_visible()
+    expect(acces.get_by_role("link", name="Consulter les entraves et travaux")).to_have_count(0)
+    expect(acces.get_by_text("Sur place, vérifiez", exact=False)).to_have_count(0)
     expect(acces.get_by_text("Aucun impact / non applicable")).to_have_count(0)
     expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_have_count(0)
-    proches = page.get_by_role("region", name="Arbres à proximité")
     carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
-    expect(proches.get_by_role("listitem")).to_have_count(2)
-    expect(proches.get_by_text("Page 1 sur 5 · 10 arbres")).to_be_visible()
-    expect(proches.get_by_text("La liste est limitée", exact=False)).to_have_count(0)
-    expect(proches.get_by_role("listitem").first).to_contain_text("(DHP - 32 cm)")
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
+    etiquettes = carte.locator(".ia-terrain-etiquette a")
+    expect(etiquettes).to_have_count(10)
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(11)
     arbre_sur_carte = carte.locator('path[fill="#005eb8"]')
     expect(arbre_sur_carte).to_have_count(1)
-    expect(carte.locator('path[fill="#a6192e"]')).to_have_count(1)
-    expect(carte.locator('path[fill="#146051"]')).to_have_count(1)
-    expect(proches.get_by_role("link", name="Érable argenté · nº 42")).to_have_attribute("aria-current", "true")
-    expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
-    expect(carte.get_by_role("button", name="Zoom avant")).to_have_attribute("aria-disabled", "true")
+    adresse_sur_carte = carte.locator('path[fill="#a6192e"]')
+    expect(adresse_sur_carte).to_have_count(1)
+    expect(carte.locator('path[fill="#146051"]')).to_have_count(9)
+    premier = carte.get_by_role("link", name="ACSA (32 cm)", exact=True)
+    dernier = carte.get_by_role("link", name="ACSA (43 cm)", exact=True)
+    expect(premier).to_have_attribute("aria-current", "true")
+    expect(dernier).to_be_visible()
+    expect(carte.get_by_role("link", name="ACSA (44 cm)", exact=True)).to_have_count(0)
+    expect(carte.get_by_role("link", name="nº 42", exact=False)).to_have_count(0)
+    arbre_sur_carte.hover()
+    expect(carte.get_by_role("tooltip")).to_contain_text("nº 42")
+    expect(carte.locator("img.leaflet-tile-loaded").first).to_be_visible()
+    assert etiquettes.evaluate_all("""liens => {
+        const rectangles = liens.map(lien => lien.getBoundingClientRect());
+        return rectangles.every((a, index) => rectangles.slice(index + 1).every(b =>
+            a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top));
+    }""")
+
+    carte.click(position={"x": 12, "y": 100})
+    expect(etiquettes.filter(visible=True)).to_have_count(10)
+    expect(premier).to_have_attribute("aria-current", "true")
+
+    source_tuile = carte.locator("img.leaflet-tile-loaded").first.get_attribute("src")
+    zoom_initial = int(urlsplit(source_tuile).path.split("/")[1])
     carte.get_by_role("button", name="Zoom arrière").click()
-    expect(carte.locator("img.leaflet-tile-loaded[src*='/18/']").first).to_be_visible()
     expect(carte.locator(".leaflet-zoom-anim")).to_have_count(0)
-    proches.get_by_role("link", name="Suivante").click()
-    expect(proches.get_by_text("Page 2 sur 5 · 10 arbres")).to_be_visible()
-    expect(proches.get_by_role("link", name="Érable argenté · nº 536")).to_be_visible()
-    proches.get_by_role("link", name="Fin").click()
-    expect(proches.get_by_text("Page 5 sur 5 · 10 arbres")).to_be_visible()
-    expect(proches.get_by_role("listitem")).to_have_count(2)
-    expect(proches.get_by_role("link", name="Érable argenté · nº 542")).to_be_visible()
-    expect(proches.get_by_role("link", name="Érable argenté · nº 543")).to_be_visible()
-    expect(proches.get_by_role("link", name="Suivante")).to_have_count(0)
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
-    expect(arbre_sur_carte).to_have_count(0)
-    assert "543" in carte.get_attribute("data-points-terrain")
-    proches.get_by_role("link", name="Début").click()
-    expect(proches.get_by_text("Page 1 sur 5 · 10 arbres")).to_be_visible()
-
-    def simuler_montreal(url):
-        assert parse_qs(urlsplit(url).query) == {"q": ["14 rue de l'Église"]}
-        return {"items": [{"id": "AR00000001-14", "houseNumber": "14",
-                           "street": {"fullStreetName": {"nameFr": "rue de l’Église"}},
-                           "coordinates": {"lat": 45.4593, "lon": -73.57002}}]}
-
-    lien = page.get_by_role("link", name="Consulter les entraves et travaux")
-    expect(lien).to_be_visible()
-    with monkeypatch.context() as contexte:
-        contexte.setattr(terrain, "lire_json", simuler_montreal)
-        redirection = page.request.get(lien.get_attribute("href"), max_redirects=0)
-    assert redirection.status == 302
-    destination = urlsplit(redirection.headers["location"])
-    assert destination.netloc == "montreal.ca"
-    assert parse_qs(destination.query) == {"location": ["AR00000001-14"], "page": ["1"]}
-
-    proches.get_by_role("link", name="Érable argenté · nº 535").click()
-    expect(page.get_by_role("heading", name="Érable argenté · nº 535")).to_be_visible()
-    expect(page.get_by_text("Coordonnées de l’arbre · 45.459614, -73.570020")).to_be_visible()
-    expect(proches.get_by_role("link", name="Érable argenté · nº 535")).to_have_attribute("aria-current", "true")
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
+    tuiles_zoom = carte.locator(f"img.leaflet-tile-loaded[src*='/{zoom_initial - 1}/']")
+    tuile = tuiles_zoom.first.element_handle()
+    assert tuile is not None
+    url_initiale = page.url
+    url_arbre = dernier.evaluate("lien => lien.href")
+    requetes_trajet = []
+    motif_trajet = "**/terrain?*fragment=trajet"
+    page.route(motif_trajet, requetes_trajet.append)
+    with page.expect_request(motif_trajet):
+        dernier.click()
+        expect(page.get_by_role("heading", name="Érable argenté · nº 543")).to_be_visible()
+    expect(page).to_have_url(url_arbre)
+    expect(page.get_by_text("Coordonnées de l’arbre · 45.459686, -73.570020")).to_be_visible()
+    expect(dernier).to_have_attribute("aria-current", "true")
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(11)
     expect(arbre_sur_carte).to_have_count(1)
-    arbre_sur_carte.click()
-    expect(carte.get_by_text("Arbre sélectionné · nº 535", exact=True)).to_be_visible()
+    expect(page.get_by_text("Calcul de la distance…")).to_be_visible()
+    assert tuile.evaluate("element => element.isConnected")
+    requetes_trajet[0].continue_()
+    page.unroute(motif_trajet)
+    expect(page.get_by_role("region", name="Distance routière estimée")).to_contain_text("12,5 km")
+
+    page.go_back()
+    expect(page).to_have_url(url_initiale)
+    expect(premier).to_have_attribute("aria-current", "true")
+    page.go_forward()
+    expect(page).to_have_url(url_arbre)
+    expect(dernier).to_have_attribute("aria-current", "true")
+    assert tuile.evaluate("element => element.isConnected")
+
+    adresse_sur_carte.click()
+    carte.get_by_role("link", name="14 rue de l'Église", exact=True).click()
+    expect(premier).to_have_attribute("aria-current", "true")
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")

@@ -93,6 +93,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
 
     @routes.get("/terrain")
     def mode_terrain():
+        fragment = request.args.get("fragment")
         chemins = dossiers()
         index = index_terrain(chemins)
         disponible = index is not None
@@ -101,8 +102,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         vue = None
         if recherche and disponible:
             try:
-                vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int),
-                                          request.args.get("page", 1, type=int))
+                vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int))
             except sqlite3.Error:
                 abort(503)
 
@@ -111,8 +111,18 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         if action == "entraves" and lieu:
             return redirect(terrain.lien_entraves(lieu))
 
-        liens = terrain.liens_navigation(lieu)
         point = lieu["coordonnees"] if lieu else None
+        distance = None
+        if point and fragment != "resultats":
+            service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
+            try:
+                distance = terrain.distance_routiere(service, point)
+            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                pass
+        if fragment == "trajet":
+            return rendu("infoarbo/terrain_trajet.html", vue=vue, depart=terrain.DEPART, distance=distance)
+
+        liens = terrain.liens_navigation(lieu)
         donnees = chemins.get("donnees")
         travaux = None
         if point and donnees:
@@ -121,20 +131,21 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, UnicodeError, csv.Error, KeyError):
                 pass
 
-        distance = None
-        if point:
-            service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
-            try:
-                distance = terrain.distance_routiere(service, point)
-            except (OSError, ValueError, KeyError, TypeError, IndexError):
-                pass
-
         arbre = vue["arbre"] if vue else None
-        return rendu("infoarbo/terrain.html", cadre=cadre, lien=lien, titre="Mode terrain",
-                     recherche=recherche, selection=selection, disponible=disponible, vue=vue, liens=liens,
-                     points_carte=terrain.points_carte(vue), reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
-                     travaux=travaux, depart=terrain.DEPART, distance=distance,
-                     rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
+        points_carte = terrain.points_carte(vue)
+        for marqueur in points_carte:
+            if marqueur["voisin"]:
+                marqueur["url"] = lien("infoarbo.mode_terrain", q=recherche, selection=marqueur.pop("selection"),
+                                       adresse=vue["adresse_voisine"]) + "#destination"
+        if vue and vue["proximite"]:
+            points_carte[0]["url"] = lien("infoarbo.mode_terrain", q=recherche,
+                                         selection=f"adresse:{vue['adresse_voisine']}") + "#destination"
+        gabarit = "terrain_resultats.html" if fragment == "resultats" else "terrain.html"
+        return rendu(f"infoarbo/{gabarit}", cadre=cadre, lien=lien, titre="Mode terrain",
+                     recherche=recherche, disponible=disponible, vue=vue, liens=liens,
+                     points_carte=points_carte, reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
+                     travaux=travaux, depart=terrain.DEPART, distance=distance, trajet_en_cours=fragment == "resultats",
+                     rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")
     def consulter(nom):

@@ -75,17 +75,11 @@ def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins, arbre
     assert (vue["arbre"] or {}).get("numero") == arbre_auto
 
 
-@pytest.mark.parametrize(("page", "attendue", "numeros"), (
-    (1, 1, range(5001, 5003)),
-    (2, 2, range(5003, 5005)),
-    (99, 5, range(5009, 5011)),
-    (0, 1, range(5001, 5003)),
-))
-def test_arbres_proches_et_points_carte_par_page(portail_terrain, page, attendue, numeros):
+def test_carte_affiche_les_dix_arbres_les_plus_proches(portail_terrain):
     _, index = portail_terrain
-    vue = terrain.rechercher(index, "500 avenue du Parc", "", page=page)
+    vue = terrain.rechercher(index, "500 avenue du Parc", "")
     proximite = vue["proximite"]
-    assert (proximite["page"], proximite["pages"], proximite["total"]) == (attendue, 5, 10)
+    numeros = range(5001, 5011)
     assert [int(arbre["numero"]) for arbre in proximite["arbres"]] == list(numeros)
     assert vue["arbre"]["numero"] == "5001" and vue["arbre_auto"]
     repere, *points = terrain.points_carte(vue)
@@ -94,6 +88,8 @@ def test_arbres_proches_et_points_carte_par_page(portail_terrain, page, attendue
     assert [point["libelle"] for point in points] == [
         f"Arbre {'sélectionné' if numero == 5001 else 'recensé'} · nº {numero}" for numero in numeros
     ]
+    assert [point["etiquette"] for point in points] == ["Sigle inconnu (DHP inconnu)"] * len(numeros)
+    assert [point["selection"] for point in points] == [f"{vue['empreinte']}:{arbre['id']}" for arbre in proximite["arbres"]]
 
 
 def test_carte_affiche_une_correspondance_selectionnee_hors_du_rayon(portail_terrain):
@@ -164,6 +160,27 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     parc = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:2"}).get_data(as_text=True)
     assert "Parc du quartier" in parc and "destination=45.440000%2C-73.650000" in parc
     assert client.get("/infoarbo/telecharger/.terrain.sqlite3").status_code == 404
+
+
+@pytest.mark.parametrize(("fragment", "appel_osrm", "texte"), (
+    ("resultats", False, "Devant le 12"),
+    ("trajet", True, "12,5 km"),
+))
+def test_fragments_terrain(portail_terrain, monkeypatch, fragment, appel_osrm, texte):
+    client, _ = portail_terrain
+    destinations = []
+
+    def mesurer(service, point):
+        destinations.append(point)
+        return "12,5"
+
+    monkeypatch.setattr(terrain, "distance_routiere", mesurer)
+    reponse = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:1", "fragment": fragment})
+    assert reponse.status_code == 200
+    html = reponse.get_data(as_text=True)
+    assert texte in html
+    assert "terrain-recherche" not in html
+    assert destinations == ([(45.459, -73.57)] if appel_osrm else [])
 
 
 @pytest.mark.parametrize(("publie", "message"), (
@@ -293,6 +310,27 @@ def test_lien_entraves_filtre_sur_l_adresse(portail_terrain, monkeypatch, civiqu
     assert parse_qs(destination.query) == {**filtre, "page": ["1"]}
 
 
+@pytest.mark.parametrize(("plages", "attendus"), (
+    ([("mon tue wed thu fri", "05:00", "13:00")], ["En semaine de 5 h 00 à 13 h 00"]),
+    ([("mon tue wed thu fri sat sun", None, None)], ["Tous les jours toute la journée"]),
+    ([("fri", "21:00", "05:30"), ("sat sun", None, None)],
+     ["Vendredi de 21 h 00 à 5 h 30 le lendemain", "Fin de semaine toute la journée"]),
+    ([("mon wed", "08:00", "17:30"), ("tue", "", "17:00")],
+     ["Lundi et mercredi de 8 h 00 à 17 h 30", "Mardi · heures non précisées"]),
+    ([], []),
+))
+def test_horaires_entrave(plages, attendus):
+    ligne = {"duration_days_sat_active": "f", "duration_days_sat_all_day_round": "t"}
+    for jours, debut, fin in plages:
+        for jour in jours.split():
+            prefixe = f"duration_days_{jour}_"
+            ligne[prefixe + "active"] = "t"
+            ligne[prefixe + "all_day_round"] = "t" if debut is None else "f"
+            ligne[prefixe + "start_time"] = debut
+            ligne[prefixe + "end_time"] = fin
+    assert terrain.horaires_entrave(ligne) == attendus
+
+
 @pytest.mark.parametrize("fichier_impacts", ("absent", "illisible", "présent"))
 def test_entraves_proches_en_cours(tmp_path, fichier_impacts):
     chemin = tmp_path / terrain.FICHIER_ENTRAVES
@@ -329,4 +367,5 @@ def test_entraves_proches_en_cours(tmp_path, fichier_impacts):
     maintenant = datetime(2026, 12, 13, tzinfo=timezone.utc)
     travaux = terrain.entraves_proches(chemin, (45.459, -73.57), maintenant)
     assert travaux["entraves"] == [{"distance": 8, "rue": "Rue de l’Église", "motif": "Excavation",
-                                   "permis": "OCC-1", "fin": "2026-12-14", "impacts": attendus}]
+                                   "permis": "OCC-1", "fin": "2026-12-14", "impacts": attendus, "horaires": [],
+                                   "carte_permis": "https://services.montreal.ca/cartes/entraves/OCC-1"}]

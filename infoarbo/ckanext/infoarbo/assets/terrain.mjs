@@ -104,31 +104,243 @@ champ.addEventListener("keydown", (evenement) => {
     }
 });
 
-const conteneurCarte = document.querySelector("[data-points-terrain]");
-if (conteneurCarte && window.L) {
+function placerEtiquettes(carte, etiquettes, points) {
     const L = window.L;
-    const points = JSON.parse(conteneurCarte.dataset.pointsTerrain);
-    const carte = L.map(conteneurCarte, { maxZoom: 19, scrollWheelZoom: false, zoomControl: false });
-    if (points.length === 1 || points.some(({ voisin }) => voisin)) {
-        carte.setView(points[0].position, carte.getMaxZoom());
-    } else {
-        carte.fitBounds(points.map(({ position }) => position), { padding: [24, 24] });
-    }
-    L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
-    ajouterFondOpenStreetMap(carte, document.querySelector("[data-statut-tuiles]"));
+    const taille = carte.getSize();
+    const cadre = L.bounds([6, 6], [taille.x - 6, taille.y - 24]);
+    const zones = points.map(({ position }) => {
+        const pixel = carte.latLngToContainerPoint(position);
+        return L.bounds(pixel.subtract([10, 10]), pixel.add([10, 10]));
+    });
+    zones.push(L.bounds([0, 0], [44, 78])); // Contrôle du zoom.
+    const pas = 8;
 
-    let marqueurSelectionne;
-    for (const { position, libelle, voisin, selectionne } of points) {
-        const texte = document.createElement("span");
-        texte.textContent = libelle;
-        const style = selectionne ? { radius: 9, fillColor: "#005eb8" }
-            : { radius: voisin ? 6 : 8, fillColor: voisin ? "#146051" : "#a6192e" };
-        const marqueur = L.circleMarker(position, { ...style, color: "#fff", weight: 2, fillOpacity: 1 })
-            .bindPopup(texte).addTo(carte);
-        if (selectionne) marqueurSelectionne = marqueur;
+    for (const { position, etiquette, trait } of etiquettes) {
+        const ancre = carte.latLngToContainerPoint(position);
+        const element = etiquette.getElement();
+        const visible = carte.getBounds().contains(position);
+        element.style.visibility = visible ? "" : "hidden";
+        trait.setStyle({ opacity: visible ? 0.85 : 0 });
+        if (!visible) continue;
+
+        const demi = L.point(element.offsetWidth / 2 + 2, element.offsetHeight / 2 + 2);
+        const min = cadre.min.add(demi);
+        const max = cadre.max.subtract(demi);
+        const rectangle = (centre) => L.bounds(centre.subtract(demi), centre.add(demi));
+        let centre = L.point(
+            Math.max(min.x, Math.min(ancre.x, max.x)),
+            Math.max(min.y, Math.min(ancre.y, max.y)),
+        );
+        let distanceMin = Infinity;
+        for (let y = min.y; y <= max.y; y += pas) {
+            for (let x = min.x; x <= max.x; x += pas) {
+                const distance = (x - ancre.x) ** 2 + (y - ancre.y) ** 2;
+                if (distance >= distanceMin) continue;
+                const candidat = L.point(x, y);
+                const zone = rectangle(candidat);
+                if (zones.some((reserve) => reserve.intersects(zone))) continue;
+                centre = candidat;
+                distanceMin = distance;
+            }
+        }
+        zones.push(rectangle(centre));
+        const destination = carte.containerPointToLatLng(centre);
+        etiquette.setLatLng(destination);
+        trait.setLatLngs([position, destination]);
     }
-    if (marqueurSelectionne) {
-        marqueurSelectionne.bringToFront();
-        carte.panInside(marqueurSelectionne.getLatLng(), { padding: [12, 12], animate: false });
+}
+
+function styleRepere({ selectionne, voisin }) {
+    return selectionne ? { radius: 9, fillColor: "#005eb8" }
+        : { radius: voisin ? 6 : 8, fillColor: voisin ? "#146051" : "#a6192e" };
+}
+
+function preparerCarteTerrain(conteneur, indicationTuiles) {
+    const L = window.L;
+    let carte;
+    let couches;
+    let points = [];
+    const reperes = [];
+    const etiquettes = [];
+    const placer = () => placerEtiquettes(carte, etiquettes, points);
+
+    return (nouveauxPoints) => {
+        conteneur.hidden = nouveauxPoints.length === 0;
+        if (conteneur.hidden) {
+            carte?.remove();
+            carte = null;
+            indicationTuiles.hidden = true;
+            points = [];
+            reperes.length = 0;
+            etiquettes.length = 0;
+            return;
+        }
+
+        if (!carte) {
+            carte = L.map(conteneur, { maxZoom: 19, scrollWheelZoom: false, zoomControl: false });
+            couches = L.layerGroup().addTo(carte);
+            L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
+            ajouterFondOpenStreetMap(carte, indicationTuiles);
+            carte.on("moveend resize", placer);
+        }
+
+        const memeCadrage = points.length === nouveauxPoints.length && points.every(({ position }, index) =>
+            position.every((valeur, axe) => valeur === nouveauxPoints[index].position[axe]));
+        const memesReperes = memeCadrage && points.every(({ url, voisin }, index) =>
+            url === nouveauxPoints[index].url && voisin === nouveauxPoints[index].voisin);
+        points = nouveauxPoints;
+        if (memesReperes) {
+            for (const [index, point] of points.entries()) {
+                const { marqueur, lien, trait, texte } = reperes[index];
+                const style = styleRepere(point);
+                marqueur.setRadius(style.radius).setStyle({ fillColor: style.fillColor });
+                texte.textContent = point.libelle;
+                if (lien) {
+                    lien.textContent = point.etiquette;
+                    if (point.selectionne) lien.setAttribute("aria-current", "true");
+                    else lien.removeAttribute("aria-current");
+                    trait.setStyle({ color: style.fillColor });
+                }
+                if (point.selectionne) marqueur.bringToFront();
+            }
+            placer();
+            return;
+        }
+
+        for (const { etiquette } of etiquettes) etiquette.getElement().hidden = true;
+        couches.clearLayers();
+        reperes.length = 0;
+        etiquettes.length = 0;
+        if (!memeCadrage) {
+            if (points.length === 1) {
+                carte.setView(points[0].position, carte.getMaxZoom());
+            } else {
+                carte.fitBounds(points.map(({ position }) => position), { padding: [24, 24] });
+            }
+        }
+
+        let marqueurSelectionne;
+        for (const point of points) {
+            const { position, libelle, voisin, selectionne, etiquette: texteEtiquette, url } = point;
+            const style = styleRepere(point);
+            const marqueur = L.circleMarker(position, { ...style, color: "#fff", weight: 2, fillOpacity: 1 }).addTo(couches);
+            const repere = { marqueur, texte: document.createElement(!voisin && url ? "a" : "span") };
+            repere.texte.textContent = libelle;
+            reperes.push(repere);
+            if (voisin) {
+                const lien = document.createElement("a");
+                lien.href = url;
+                lien.dataset.selectionTerrain = "";
+                lien.textContent = texteEtiquette;
+                if (selectionne) lien.setAttribute("aria-current", "true");
+                L.DomEvent.disableClickPropagation(lien);
+                const etiquette = L.tooltip({ direction: "center", permanent: true, interactive: true, className: "ia-terrain-etiquette" })
+                    .setContent(lien).setLatLng(position).addTo(couches);
+                etiquette.getElement().removeAttribute("role");
+                const trait = L.polyline([position, position], { color: style.fillColor, weight: 1, interactive: false })
+                    .addTo(couches).bringToBack();
+                etiquettes.push({ position, etiquette, trait });
+                repere.lien = lien;
+                repere.trait = trait;
+                marqueur.bindTooltip(repere.texte, { direction: "top", offset: [0, -8] });
+            } else {
+                if (url) repere.texte.href = url;
+                marqueur.bindPopup(repere.texte);
+            }
+            if (selectionne) marqueurSelectionne = marqueur;
+        }
+        if (marqueurSelectionne) marqueurSelectionne.bringToFront();
+        placer();
+    };
+}
+
+async function chargerFragment(url, nom, signal) {
+    const requete = new URL(url);
+    requete.hash = "";
+    requete.searchParams.set("fragment", nom);
+    const reponse = await fetch(requete, { signal, redirect: "error" });
+    if (!reponse.ok) throw new Error("Résultats du mode terrain indisponibles");
+    const gabarit = document.createElement("template");
+    gabarit.innerHTML = await reponse.text();
+    return gabarit.content;
+}
+
+const contenu = document.querySelector("[data-terrain-contenu]");
+const conteneurCarte = contenu.querySelector("[data-points-terrain]");
+if (conteneurCarte && window.L) {
+    const actualiserCarte = preparerCarteTerrain(conteneurCarte, contenu.querySelector("[data-statut-tuiles]"));
+    actualiserCarte(JSON.parse(conteneurCarte.dataset.pointsTerrain));
+
+    const destination = contenu.querySelector("#destination");
+    const trajet = contenu.querySelector('[data-terrain-zone="trajet"]');
+    const message = document.querySelector("[data-terrain-message]");
+    const zones = contenu.querySelectorAll("[data-terrain-zone]");
+    let requeteSelection;
+    let requeteTrajet;
+
+    async function afficherSelection(url, ajouterHistorique, montrerDestination = false) {
+        requeteSelection?.abort();
+        const controleur = new AbortController();
+        requeteSelection = controleur;
+        const { signal } = controleur;
+        message.hidden = true;
+        contenu.setAttribute("aria-busy", "true");
+
+        try {
+            const resultats = await chargerFragment(url, "resultats", signal);
+            if (signal.aborted) return;
+            const donneesCarte = resultats.querySelector("[data-points-terrain]").dataset.pointsTerrain;
+            const points = JSON.parse(donneesCarte);
+            const lienActif = document.activeElement?.closest("[data-selection-terrain]")?.href;
+            requeteTrajet?.abort();
+            for (const zone of zones) {
+                const nouvelle = resultats.querySelector(`[data-terrain-zone="${zone.dataset.terrainZone}"]`);
+                zone.replaceChildren(...nouvelle.childNodes);
+            }
+            destination.hidden = resultats.querySelector("#destination").hidden;
+            conteneurCarte.dataset.pointsTerrain = donneesCarte;
+            actualiserCarte(points);
+            if (ajouterHistorique && url !== location.href) history.pushState(null, "", url);
+
+            if (montrerDestination && !destination.hidden) {
+                const titre = destination.querySelector("h2");
+                titre.tabIndex = -1;
+                titre.focus();
+            } else if (lienActif) {
+                [...contenu.querySelectorAll("[data-selection-terrain]")]
+                    .find((lien) => lien.href === lienActif)?.focus({ preventScroll: true });
+            }
+        } catch {
+            if (signal.aborted) return;
+            if (!ajouterHistorique) {
+                location.reload();
+                return;
+            }
+            message.textContent = "Impossible de charger les renseignements de cet arbre. Réessaie.";
+            message.hidden = false;
+            return;
+        } finally {
+            if (!signal.aborted) contenu.removeAttribute("aria-busy");
+        }
+
+        const indicateurDistance = trajet.querySelector("[data-distance-en-cours]");
+        if (!indicateurDistance) return;
+        requeteTrajet = new AbortController();
+        const signalTrajet = requeteTrajet.signal;
+        try {
+            const panneau = await chargerFragment(url, "trajet", signalTrajet);
+            if (!signalTrajet.aborted) trajet.replaceChildren(panneau);
+        } catch {
+            if (!signalTrajet.aborted) indicateurDistance.textContent = "Distance routière indisponible pour cette destination.";
+        }
     }
+
+    contenu.addEventListener("click", (evenement) => {
+        const lien = evenement.target.closest("[data-selection-terrain]");
+        if (!lien || evenement.defaultPrevented || evenement.button !== 0
+            || evenement.metaKey || evenement.ctrlKey || evenement.shiftKey || evenement.altKey) return;
+        evenement.preventDefault();
+        afficherSelection(lien.href, true, !conteneurCarte.contains(lien));
+    });
+    window.addEventListener("popstate", () => afficherSelection(location.href, false));
 }

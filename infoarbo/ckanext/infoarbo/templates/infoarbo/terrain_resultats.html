@@ -1,0 +1,139 @@
+{% macro adresse(lieu) -%}
+    {{ [lieu.civique, lieu.rue] | select | join(' ') }}
+{%- endmacro %}
+
+{% macro renseignement(libelle, valeur, unite='') %}
+    {% if valeur %}<div><dt>{{ libelle }}</dt><dd>{{ valeur }}{{ unite }}</dd></div>{% endif %}
+{% endmacro %}
+
+{% macro resultat_arbre(arbre) %}
+<li>
+    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine) }}#destination" data-selection-terrain{% if vue.arbre and vue.arbre.id == arbre.id %} aria-current="true"{% endif %}>
+        {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+    </a>{% if arbre.dhp %} (DHP - {{ arbre.dhp.removesuffix('.0') | replace('.', ',') }} cm){% endif %}
+    <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}</span>
+</li>
+{% endmacro %}
+
+<div data-terrain-contenu>
+    {% if not disponible %}
+    <p>La recherche sera disponible après la prochaine publication du relevé arboricole.</p>
+    {% elif vue %}
+    <div data-terrain-zone="resultats">
+    {% if vue.arbres or vue.adresses %}
+    <p class="ia-terrain-source">Capture arboricole du {{ vue.capture }}, heure de Montréal.</p>
+    {% if vue.arbres | length > 1 or vue.adresses | length > 1 or (vue.adresses and vue.arbres) %}
+    <section aria-labelledby="terrain-resultats">
+        <h2 id="terrain-resultats">Résultats de recherche</h2>
+        <ul class="ia-terrain-resultats">
+            {% for arbre in vue.arbres %}{{ resultat_arbre(arbre) }}{% endfor %}
+            {% for lieu in vue.adresses %}
+            <li>
+                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ lieu.id) }}#destination">{{ adresse(lieu) }}</a>
+                <span>Adresse officielle</span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% if vue.limite %}<p>Les 24 premiers arbres sont affichés. Affinez la recherche avec le numéro d’emplacement.</p>{% endif %}
+    </section>
+    {% endif %}
+    {% else %}
+    <p role="status">Aucun arbre ni aucune adresse officielle ne correspond à la recherche.</p>
+    {% endif %}
+
+    </div>
+
+    {% set lieu = vue.lieu %}
+    {% set arbre = vue.arbre %}
+    <section id="destination" aria-labelledby="terrain-destination"{% if not (lieu or points_carte) %} hidden{% endif %}>
+        <div data-terrain-zone="destination">
+        <h2 id="terrain-destination">
+            {% if arbre %}{{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+            {% elif lieu %}{{ adresse(lieu) }}
+            {% else %}Carte des résultats{% endif %}
+        </h2>
+        {% if lieu %}
+        {% if arbre %}
+        {% if vue.arbre_auto %}<p>Arbre le plus proche du {{ adresse(lieu) }} · {{ arbre.distance }} m</p>{% endif %}
+        <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
+        {% else %}
+        <p>Adresse officielle de Montréal{% if not vue.arbres and not vue.proximite %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
+        {% endif %}
+        {% if liens %}
+        <div class="ia-terrain-actions">
+            <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps</a>
+            {% if liens.panorama %}<a class="ia-bouton ia-bouton-secondaire" href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
+        </div>
+        {% else %}
+        <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>
+        {% endif %}
+        {% if lieu.coordonnees %}
+        <p class="ia-terrain-source">{{ 'Coordonnées de l’adresse' if not arbre or vue.arbre_auto or lieu.coordonnees_adresse else 'Coordonnées de l’arbre' }} · {{ '%.6f, %.6f' | format(*lieu.coordonnees) }}</p>
+        {% endif %}
+        {% endif %}
+        </div>
+        <div class="ia-terrain-carte" data-points-terrain='{{ points_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"{% if not points_carte %} hidden{% endif %}></div>
+        <p class="ia-terrain-source" data-statut-tuiles hidden>Fond OpenStreetMap indisponible.</p>
+        <div data-terrain-zone="arbre">
+        {% if arbre %}
+        <dl class="ia-terrain-details">
+            {{ renseignement('Nom latin', arbre.latin) }}
+            {{ renseignement('Sigle de l’essence', arbre.sigle) }}
+            {{ renseignement('Diamètre à hauteur de poitrine', arbre.dhp, ' cm') }}
+            {% if arbre.dhp and arbre.dhp | float > 230 %}<div><dt>Diamètre à vérifier</dt><dd>Valeur supérieure à 230 cm</dd></div>{% endif %}
+            {{ renseignement('Date de mesure du DHP', arbre.releve) }}
+            {{ renseignement('Date de plantation', arbre.plantation) }}
+            {{ renseignement('Type d’emplacement', arbre.emplacement) }}
+            {{ renseignement('Repère de terrain', arbre.localisation) }}
+            {{ renseignement('Code de localisation', arbre.repere) }}
+            {{ renseignement('Côté de rue', {'N': 'Nord', 'S': 'Sud', 'E': 'Est', 'O': 'Ouest'}.get(arbre.cote, arbre.cote)) }}
+            {{ renseignement('Intersection' if reperes_troncon | length > 1 else 'Repère du tronçon', reperes_troncon | join('/')) }}
+            {{ renseignement('Parc', arbre.parc) }}
+            {{ renseignement('Code du parc', arbre.code_parc) }}
+            {{ renseignement('Secteur du parc', arbre.secteur) }}
+            {{ renseignement('Distance du pavé', arbre.distance_pave, ' m') }}
+            {{ renseignement('Distance de la ligne de rue', arbre.distance_rue, ' m') }}
+            {{ renseignement('Interdiction de stationnement, jours au relevé', {'L': 'Lundi', 'MA': 'Mardi', 'ME': 'Mercredi', 'J': 'Jeudi', 'V': 'Vendredi', 'S': 'Samedi', 'D': 'Dimanche', 'INTE': 'En tout temps'}.get(arbre.stationnement_jour, arbre.stationnement_jour)) }}
+            {{ renseignement('Interdiction de stationnement, heures au relevé', arbre.stationnement_heure) }}
+            {% if arbre.remarquable | upper == 'O' %}<div><dt>Arbre remarquable</dt><dd>Oui</dd></div>{% endif %}
+        </dl>
+        {% endif %}
+        </div>
+    </section>
+
+    <div data-terrain-zone="trajet">{% include "infoarbo/terrain_trajet.html" %}</div>
+
+    <div data-terrain-zone="acces">
+    {% if travaux %}
+    <section class="ia-terrain-panneau" aria-labelledby="terrain-acces">
+        <h2 id="terrain-acces">Accès au site</h2>
+        <p class="ia-terrain-source">Permis en cours à {{ rayon_entraves }} m ou moins · Fichier municipal du {{ travaux.date }}</p>
+        {% if travaux.entraves %}
+        <ul class="ia-terrain-travaux">
+            {% for signalement in travaux.entraves %}
+            <li><strong>{{ signalement.rue or 'Entrave' }}</strong> · {{ signalement.distance }} m
+                {% if signalement.motif %} · {{ signalement.motif }}{% endif %}
+                {% if signalement.carte_permis %} · <a href="{{ signalement.carte_permis }}" target="_blank" rel="noopener noreferrer">Permis {{ signalement.permis }}</a>{% endif %}
+                <p class="ia-terrain-horaire">{{ signalement.horaires | join(' · ') or 'Horaire non précisé' }} · Fin prévue le {{ signalement.fin }}</p>
+                {% if signalement.impacts %}
+                <ul class="ia-terrain-impacts">
+                    {% for impact in signalement.impacts %}
+                    <li><strong>{{ impact.rue or 'Tronçon touché' }}</strong>
+                        {% if impact.debut and impact.fin %} · entre {{ impact.debut }} et {{ impact.fin }}
+                        {% elif impact.debut or impact.fin %} · près de {{ impact.debut or impact.fin }}{% endif %}
+                        {% for libelle, effet in impact.effets %} · <span>{{ libelle }} – {{ effet }}</span>{% endfor %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <p>Aucun permis en cours à cette distance dans le fichier municipal.</p>
+        {% endif %}
+    </section>
+    {% endif %}
+    </div>
+    {% endif %}
+</div>

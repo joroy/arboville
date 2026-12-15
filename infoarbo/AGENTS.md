@@ -80,8 +80,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   de celle d’une adresse et conserve l’adresse choisie pendant la sélection
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 - Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
-  Affiche les dix arbres les plus proches à moins de 50 m, deux par page,
-  et synchronise leurs points avec la pagination. Calcule la distance
+  Annote sur la carte les dix arbres les plus proches à moins de 50 m.
+  Chaque étiquette affiche les quatre premières lettres du sigle et le DHP
+  et permet de sélectionner l’arbre. Le repère affiche le numéro
+  d’emplacement dans son infobulle. Calcule la distance
   pour la destination sélectionnée et respecte la limite du
   routeur public. Utilise l’identifiant d’adresse municipal pour le lien
   des entraves, et l’identifiant de demande pour joindre les impacts aux permis.
@@ -95,6 +97,14 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   et crée `data/` et `result/`. `just all` commence par cette recette.
 - `just sync` télécharge les sources de `urls.txt` dans `data/`. Pour
   télécharger un seul fichier, indique le dossier et le nom du fichier.
+- `just sync-daily` actualise les entraves et leurs impacts pour le mode terrain.
+  Ajoute les futures sources quotidiennes à `urls.txt` et aux dépendances de
+  cette recette.
+- `just sync-weekly` archive le relevé, synchronise les autres sources,
+  actualise `data/infoarbo.duckdb` et `data/arbres-publics.csv`, puis publie
+  le catalogue. Passe le même horodatage UTC pour reprendre le cycle sans
+  dupliquer la capture. Le CSV courant et le catalogue utilisent la dernière
+  capture disponible.
 - `just list-champs` vérifie le schéma du CSV local.
 - `just basic_stat` calcule les statistiques de DHP et les rapproche de
   la canopée 2019. Passe le chemin d’un CSV pour analyser une autre capture.
@@ -125,9 +135,6 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just sync data quartierreferencehabitation.geojson` télécharge les limites
   des quartiers pour le rapprochement avec la canopée de 2019.
 - `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
-  `just sync data entraves-travaux-en-cours.csv` et
-  `just sync data impacts-entraves-travaux-en-cours.csv` actualisent les
-  travaux consultés par le mode terrain.
 - `just site` lance l’aperçu Flask à `/infoarbo/` et écoute sur `0.0.0.0:5000`.
 - `just test-ckan URL` vérifie par HTTP les pages et téléchargements d’un
   catalogue publié via CKAN ou l’aperçu Flask.

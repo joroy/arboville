@@ -1,0 +1,14 @@
+{% if vue and vue.lieu and vue.lieu.coordonnees %}
+<section class="ia-terrain-panneau" id="trajet" aria-labelledby="terrain-trajet">
+    <h2 id="terrain-trajet">Distance routière estimée</h2>
+    <p>Départ du {{ depart }}.</p>
+    {% if trajet_en_cours %}
+    <p role="status" data-distance-en-cours>Calcul de la distance…</p>
+    {% elif distance is not none %}
+    <p><strong>{{ distance }} km</strong> à l’aller</p>
+    <p class="ia-terrain-source">Distance calculée par OSRM à partir des données <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. <a href="https://www.openstreetmap.org/fixthemap">Signaler un problème de carte</a>.</p>
+    {% else %}
+    <p>Distance routière indisponible pour cette destination.</p>
+    {% endif %}
+</section>
+{% endif %}
