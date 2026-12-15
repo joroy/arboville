@@ -117,11 +117,18 @@ if (conteneurCarte && window.L) {
     L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
     ajouterFondOpenStreetMap(carte, document.querySelector("[data-statut-tuiles]"));
 
-    for (const { position, libelle, voisin } of points) {
+    let marqueurSelectionne;
+    for (const { position, libelle, voisin, selectionne } of points) {
         const texte = document.createElement("span");
         texte.textContent = libelle;
-        L.circleMarker(position, { radius: voisin ? 6 : 8, color: "#fff", weight: 2,
-                                    fillColor: voisin ? "#146051" : "#a6192e", fillOpacity: 1 })
+        const style = selectionne ? { radius: 9, fillColor: "#005eb8" }
+            : { radius: voisin ? 6 : 8, fillColor: voisin ? "#146051" : "#a6192e" };
+        const marqueur = L.circleMarker(position, { ...style, color: "#fff", weight: 2, fillOpacity: 1 })
             .bindPopup(texte).addTo(carte);
+        if (selectionne) marqueurSelectionne = marqueur;
+    }
+    if (marqueurSelectionne) {
+        marqueurSelectionne.bringToFront();
+        carte.panInside(marqueurSelectionne.getLatLng(), { padding: [12, 12], animate: false });
     }
 }

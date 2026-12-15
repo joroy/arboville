@@ -1,14 +1,15 @@
 {% extends cadre %}
+{% set nom_site = 'Info Arbo Montréal' %}
 
-{% block title %}{{ titre }}{% if titre != 'InfoArbo' %} | InfoArbo{% endif %}{% endblock %}
-{% block subtitle %}{{ titre }}{% endblock %}
+{% block title %}{% if titre is defined %}{{ titre }} | {% endif %}{{ nom_site }}{% endblock %}
+{% block subtitle %}{{ titre | default(nom_site) }}{% endblock %}
 {% block styles %}
     {{ super() }}
     <link rel="stylesheet" href="{{ lien('infoarbo.static', filename='infoarbo.css') }}">
 {% endblock %}
 {% block secondary %}{% endblock %}
 {% block breadcrumb_content %}
-    <li><a href="{{ lien('infoarbo.accueil') }}">InfoArbo</a></li>
+    <li><a href="{{ lien('infoarbo.accueil') }}">{{ nom_site }}</a></li>
 {% endblock %}
 {% block primary_content %}
     <div class="ia" id="contenu-infoarbo">

@@ -21,13 +21,24 @@ from .apercu import normaliser
 
 INDEX_TERRAIN = ".terrain.sqlite3"
 FICHIER_ENTRAVES = "entraves-travaux-en-cours.csv"
+FICHIER_IMPACTS = "impacts-entraves-travaux-en-cours.csv"
+CHAMPS_IMPACTS = (
+    ("streetimpacttype", "Chaussée"),
+    ("sidewalk_blockedtype", "Trottoir"),
+    ("backsidewalk_blockedtype", "Autre trottoir"),
+    ("bikepath_blockedtype", "Voie cyclable"),
+    ("reservedlane_blockedtype", "Voie réservée"),
+    ("stmimpact_blockedtype", "STM"),
+    ("otherproviderimpact_blockedtype", "Autre transporteur"),
+)
 MONTREAL = ZoneInfo("America/Toronto")
 DEPART = "6960 avenue Darlington, Montréal, QC"
 COORDONNEES_DEPART = (45.510334, -73.632465)
 OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
 SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
 RAYON_ARBRES = 50
-ARBRES_PAR_PAGE = 5
+ARBRES_PAR_PAGE = 2
+MAX_ARBRES_PROCHES = 10
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
 MAX_SUGGESTIONS = 8
@@ -39,6 +50,11 @@ CHAMPS_ARBRE = (
 GENERIQUE = re.compile(
     r"^(?:rue|avenue|ave?|boulevard|boul|blvd|chemin|ch|place|pl|croissant|cres|allee|route|"
     r"autoroute|terrasse|carre|montee|impasse|cours|promenade|ruelle|square) "
+)
+SUFFIXE_VOIE_TRONCON = re.compile(
+    r"\s+(?:rue|avenue?|boule(?:vard)?|chemin?|place|ruelle?|terra(?:sse)?|autor(?:oute)?)"
+    r"(?:\s+(de la|de l['’]|de|du|des|d['’]|l['’]))?(\s+\([^()]+\))?$",
+    re.IGNORECASE,
 )
 PARTICULE = re.compile(r"^(?:de la |de l |de |du |des |d |l )")
 VILLE = re.compile(r"\s+montreal(?:\s+(?:qc|quebec|canada))*$")
@@ -61,6 +77,20 @@ def cle_rue(texte):
     nettoye = PARTICULE.sub("", GENERIQUE.sub("", nettoye))
     nom, _, fin = nettoye.rpartition(" ")
     return f"{nom} {ORIENTATIONS[fin]}" if nom and fin in ORIENTATIONS else nettoye
+
+
+def reperes_troncon(arbre):
+    rues = []
+    for nom in (arbre["rue_de"], arbre["rue_a"]):
+        suffixe = SUFFIXE_VOIE_TRONCON.search(nom)
+        if suffixe:
+            particule, repere = suffixe.groups(default="")
+            if particule and not particule.endswith(("'", "’")):
+                particule += " "
+            nom = f"{particule}{nom[:suffixe.start()]}{repere}"
+        if nom and nom not in rues:
+            rues.append(nom)
+    return sorted(rues, key=str.casefold)
 
 
 def coordonnees(latitude, longitude):
@@ -281,11 +311,13 @@ def rechercher(chemin, recherche, selection, adresse_id=None, page=1):
 
         proximite = None
         if voisins:
-            pages = (len(voisins) + ARBRES_PAR_PAGE - 1) // ARBRES_PAR_PAGE
+            voisins_affiches = voisins[:MAX_ARBRES_PROCHES]
+            total = len(voisins_affiches)
+            pages = (total + ARBRES_PAR_PAGE - 1) // ARBRES_PAR_PAGE
             page = min(max(1, page), pages)
             debut = (page - 1) * ARBRES_PAR_PAGE
-            proximite = {"adresse": adresse_reference, "page": page, "pages": pages, "total": len(voisins),
-                         "arbres": voisins[debut:debut + ARBRES_PAR_PAGE]}
+            proximite = {"adresse": adresse_reference, "page": page, "pages": pages, "total": total,
+                         "arbres": voisins_affiches[debut:debut + ARBRES_PAR_PAGE]}
 
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
                 "adresse_voisine": adresse_reference["id"] if adresse_reference else None,
@@ -315,20 +347,30 @@ def liens_navigation(lieu):
 def points_carte(vue):
     if not vue:
         return []
-    lieu, proximite = vue["lieu"], vue["proximite"]
+    lieu, proximite, arbre = vue["lieu"], vue["proximite"], vue["arbre"]
+    id_selection = arbre["id"] if arbre and vue["adresse_voisine"] is not None else None
     if proximite:
         lieux = [proximite["adresse"], *proximite["arbres"]]
+        if arbre and "distance" not in arbre and not arbre.get("coordonnees_adresse"):
+            lieux.append(arbre)
     else:
         lieux = [lieu] if lieu else [*vue["adresses"], *vue["arbres"]]
     points = []
     for entree in lieux:
         point = entree.get("coordonnees") or coordonnees(entree["latitude"], entree["longitude"])
         if point:
+            selectionne = ("numero" in entree and entree["id"] == id_selection
+                           and not entree.get("coordonnees_adresse"))
             adresse = " ".join(partie for partie in (entree["civique"], entree["rue"]) if partie)
-            libelle = adresse or entree.get("parc") or "Arbre recensé"
+            libelle = adresse or entree.get("parc")
+            if selectionne:
+                libelle = f"Arbre sélectionné · {libelle}" if libelle else "Arbre sélectionné"
+            elif not libelle:
+                libelle = "Arbre recensé"
             if entree.get("numero"):
                 libelle += f" · nº {entree['numero']}"
-            points.append({"position": point, "libelle": libelle, "voisin": "distance" in entree})
+            points.append({"position": point, "libelle": libelle, "voisin": "distance" in entree,
+                           "selectionne": selectionne})
     return points
 
 
@@ -374,6 +416,28 @@ def lien_entraves(lieu):
     return SITE_ENTRAVES + "/entraves?" + urlencode({**parametres, "page": 1})
 
 
+def lire_impacts(chemin, demandes):
+    impacts = {demande: {} for demande in demandes}
+    with chemin.open(encoding="utf-8-sig", newline="") as source:
+        for ligne in csv.DictReader(source):
+            demande = (ligne.get("id_request") or "").strip()
+            if demande not in impacts:
+                continue
+            effets = []
+            for champ, libelle in CHAMPS_IMPACTS:
+                valeur = (ligne.get(champ) or "").strip()
+                if valeur and valeur.casefold() != "aucun impact / non applicable":
+                    effets.append((libelle, valeur))
+            if effets:
+                troncon = tuple((ligne.get(champ) or "").strip() for champ in ("name", "fromname", "toname"))
+                impacts[demande].setdefault(troncon, {}).update(dict.fromkeys(effets))
+    return {
+        demande: [{"rue": rue, "debut": debut, "fin": fin, "effets": list(effets)}
+                  for (rue, debut, fin), effets in troncons.items()]
+        for demande, troncons in impacts.items()
+    }
+
+
 def entraves_proches(chemin, point, maintenant=None):
     if not chemin or not point or not chemin.is_file():
         return None
@@ -394,11 +458,22 @@ def entraves_proches(chemin, point, maintenant=None):
             except ValueError:
                 continue
             if debut.tzinfo is not None and fin.tzinfo is not None and debut <= maintenant <= fin:
-                entraves.append({"distance": round(distance), "rue": ligne["occupancy_name"],
+                entraves.append({"id": (ligne.get("id") or "").strip(),
+                                 "distance": round(distance), "rue": ligne["occupancy_name"],
                                  "motif": ligne["reason_category"], "permis": ligne["permit_permit_id"],
                                  "fin": fin.astimezone(MONTREAL).strftime("%Y-%m-%d")})
     entraves.sort(key=lambda entree: entree["distance"])
-    return {"date": date_source.strftime("%Y-%m-%d %H:%M"), "entraves": entraves[:8]}
+    proches = entraves[:8]
+    demandes = {entree["id"] for entree in proches if entree["id"]}
+    impacts = {}
+    if demandes:
+        try:
+            impacts = lire_impacts(chemin.with_name(FICHIER_IMPACTS), demandes)
+        except (OSError, UnicodeError, csv.Error):
+            pass
+    for entree in proches:
+        entree["impacts"] = impacts.get(entree.pop("id"), [])
+    return {"date": date_source.strftime("%Y-%m-%d %H:%M"), "entraves": proches}
 
 
 @contextmanager

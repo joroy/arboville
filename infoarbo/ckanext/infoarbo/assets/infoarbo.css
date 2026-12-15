@@ -902,7 +902,7 @@
     list-style: none;
 }
 
-.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) li {
+.ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) > li {
     padding: 0.55rem 0;
     border-bottom: 1px solid var(--ia-bordure);
 }
@@ -910,6 +910,13 @@
 .ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) span {
     display: block;
     color: var(--ia-neutre);
+}
+
+.ia-terrain-impacts {
+    display: grid;
+    gap: 0.35rem;
+    margin: 0.35rem 0 0;
+    padding-inline-start: 1.25rem;
 }
 
 .ia-terrain-actions {

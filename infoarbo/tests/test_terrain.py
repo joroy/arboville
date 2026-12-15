@@ -34,7 +34,9 @@ def portail_terrain(tmp_path):
             {"numero": 91, "civique": "37", "rue": "Rue Saint-Hubert"},
             *({"numero": numero} for numero in range(4200, 4210)),
             *({"numero": 5000 + distance, "latitude": 45.49 + distance / 111_320, "longitude": -73.60}
-              for distance in (*range(1, 28), 51)),
+              for distance in range(1, 28)),
+            {"numero": 5051, "civique": "500", "rue": "avenue du Parc",
+             "latitude": 45.49 + 51 / 111_320, "longitude": -73.60},
         ):
             ecrivain.writerow({"sha256": "a" * 64, "capture": "2026-12-07 20:24", **arbre})
     adresses = tmp_path / "adresses.csv"
@@ -74,21 +76,46 @@ def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins, arbre
 
 
 @pytest.mark.parametrize(("page", "attendue", "numeros"), (
-    (1, 1, range(5001, 5006)),
-    (2, 2, range(5006, 5011)),
-    (99, 6, range(5026, 5028)),
-    (0, 1, range(5001, 5006)),
+    (1, 1, range(5001, 5003)),
+    (2, 2, range(5003, 5005)),
+    (99, 5, range(5009, 5011)),
+    (0, 1, range(5001, 5003)),
 ))
 def test_arbres_proches_et_points_carte_par_page(portail_terrain, page, attendue, numeros):
     _, index = portail_terrain
     vue = terrain.rechercher(index, "500 avenue du Parc", "", page=page)
     proximite = vue["proximite"]
-    assert (proximite["page"], proximite["pages"], proximite["total"]) == (attendue, 6, 27)
+    assert (proximite["page"], proximite["pages"], proximite["total"]) == (attendue, 5, 10)
     assert [int(arbre["numero"]) for arbre in proximite["arbres"]] == list(numeros)
     assert vue["arbre"]["numero"] == "5001" and vue["arbre_auto"]
     repere, *points = terrain.points_carte(vue)
-    assert not repere["voisin"] and repere["position"] == (45.49, -73.60)
-    assert [point["libelle"] for point in points] == [f"Arbre recensé · nº {numero}" for numero in numeros]
+    assert not repere["voisin"] and not repere["selectionne"] and repere["position"] == (45.49, -73.60)
+    assert [point["selectionne"] for point in points] == [numero == 5001 for numero in numeros]
+    assert [point["libelle"] for point in points] == [
+        f"Arbre {'sélectionné' if numero == 5001 else 'recensé'} · nº {numero}" for numero in numeros
+    ]
+
+
+def test_carte_affiche_une_correspondance_selectionnee_hors_du_rayon(portail_terrain):
+    _, index = portail_terrain
+    recherche = "500 avenue du Parc"
+    vue = terrain.rechercher(index, recherche, "")
+    arbre, = vue["arbres"]
+    vue = terrain.rechercher(index, recherche, f"{vue['empreinte']}:{arbre['id']}")
+
+    marqueur, = [point for point in terrain.points_carte(vue) if point["selectionne"]]
+    assert marqueur["libelle"] == "Arbre sélectionné · 500 avenue du Parc · nº 5051"
+    assert not marqueur["voisin"]
+
+
+@pytest.mark.parametrize(("debut", "fin", "attendus"), (
+    ("NOTRE-DAME-DE-GRÂCE AVENU", "MONKLAND AVENU", ["MONKLAND", "NOTRE-DAME-DE-GRÂCE"]),
+    ("SHERBROOKE O RUE", "BELLECHASSE RUE DE (P.-A.-T.)", ["DE BELLECHASSE (P.-A.-T.)", "SHERBROOKE O"]),
+    ("ÉGLISE RUE DE L’", "", ["DE L’ÉGLISE"]),
+    ("", "", []),
+))
+def test_reperes_troncon(debut, fin, attendus):
+    assert terrain.reperes_troncon({"rue_de": debut, "rue_a": fin}) == attendus
 
 
 @pytest.mark.parametrize(("q", "valeurs"), (
@@ -123,6 +150,8 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     resultats = client.get("/infoarbo/terrain", query_string={"q": "42"}).get_data(as_text=True)
     assert "Itinéraire Google Maps" not in resultats
     assert "Arbre de rue" in resultats and "Arbre hors rue" in resultats
+    assert "(DHP - 32 cm)" in resultats
+    assert resultats.count("(DHP -") == 1
     reponse = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:1"})
     assert reponse.status_code == 200
     for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "12,5 km", "2022-06-01",
@@ -264,17 +293,40 @@ def test_lien_entraves_filtre_sur_l_adresse(portail_terrain, monkeypatch, civiqu
     assert parse_qs(destination.query) == {**filtre, "page": ["1"]}
 
 
-def test_entraves_proches_en_cours(tmp_path):
+@pytest.mark.parametrize("fichier_impacts", ("absent", "illisible", "présent"))
+def test_entraves_proches_en_cours(tmp_path, fichier_impacts):
     chemin = tmp_path / terrain.FICHIER_ENTRAVES
     chemin.write_text(
-        "latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
-        "45.459,-73.5701,Rue de l’Église,Excavation,OCC-1,2026-12-01T00:00:00Z,2026-12-15T00:00:00Z\n"
-        "45.459,-73.5701,Ancien permis,Excavation,OCC-2,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z\n"
-        "45.49,-73.57,Trop loin,Excavation,OCC-3,2026-12-01T00:00:00Z,2026-12-17T00:00:00Z\n"
-        "45.459,-73.5701,Ligne tronquée,Excavation,OCC-4,2026-12-01T00:00:00Z\n",
+        "id,latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
+        "demande-1,45.459,-73.5701,Rue de l’Église,Excavation,OCC-1,2026-12-01T00:00:00Z,2026-12-15T00:00:00Z\n"
+        "demande-2,45.459,-73.5701,Ancien permis,Excavation,OCC-2,2026-12-01T00:00:00Z,2026-12-07T00:00:00Z\n"
+        "demande-3,45.49,-73.57,Trop loin,Excavation,OCC-3,2026-12-01T00:00:00Z,2026-12-17T00:00:00Z\n"
+        "demande-4,45.459,-73.5701,Ligne tronquée,Excavation,OCC-4,2026-12-01T00:00:00Z\n",
         encoding="utf-8",
     )
+    impacts = chemin.with_name(terrain.FICHIER_IMPACTS)
+    attendus = []
+    if fichier_impacts == "présent":
+        impacts.write_text(
+            "id_request,streetimpacttype,sidewalk_blockedtype,bikepath_blockedtype,name,fromname,toname\n"
+            "demande-1,Rue barrée,Aucun impact / non applicable,,Rue de l’Église,Rue A,Rue B\n"
+            "demande-1,Rue barrée,Aucun impact / non applicable,,Rue de l’Église,Rue A,Rue B\n"
+            "demande-1,,Obstrué,Barrée,Rue de l’Église,Rue A,Rue B\n"
+            "demande-1,Voie de stationnement obstruée,,,Rue B,Rue C,Rue D\n"
+            "demande-1,Aucun impact / non applicable,,,Rue C,Rue D,Rue E\n"
+            "demande-2,Rue barrée,,,Ancien permis,Rue A,Rue B\n"
+            "OCC-1,Rue barrée,,,Autre demande,Rue A,Rue B\n",
+            encoding="utf-8-sig",
+        )
+        attendus = [
+            {"rue": "Rue de l’Église", "debut": "Rue A", "fin": "Rue B",
+             "effets": [("Chaussée", "Rue barrée"), ("Trottoir", "Obstrué"), ("Voie cyclable", "Barrée")]},
+            {"rue": "Rue B", "debut": "Rue C", "fin": "Rue D",
+             "effets": [("Chaussée", "Voie de stationnement obstruée")]},
+        ]
+    elif fichier_impacts == "illisible":
+        impacts.write_bytes(b"\xff")
     maintenant = datetime(2026, 12, 13, tzinfo=timezone.utc)
     travaux = terrain.entraves_proches(chemin, (45.459, -73.57), maintenant)
     assert travaux["entraves"] == [{"distance": 8, "rue": "Rue de l’Église", "motif": "Excavation",
-                                   "permis": "OCC-1", "fin": "2026-12-14"}]
+                                   "permis": "OCC-1", "fin": "2026-12-14", "impacts": attendus}]

@@ -52,7 +52,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         )
         sections = [(slug, titre, par_section[slug]) for slug, titre in SECTIONS.items()]
         joyplot = ressources.get("distribution-dhp.png")
-        return rendu("infoarbo/accueil.html", cadre=cadre, lien=lien, titre="InfoArbo",
+        return rendu("infoarbo/accueil.html", cadre=cadre, lien=lien,
                      sections=sections, arrondissements=arrondissements,
                      joyplot=joyplot[0] if joyplot else None, cartes_disponibles="carte-arbres.json" in ressources,
                      diversite_disponible=all(nom in ressources for nom in FICHIERS_DIVERSITE))
@@ -129,9 +129,10 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 pass
 
+        arbre = vue["arbre"] if vue else None
         return rendu("infoarbo/terrain.html", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, selection=selection, disponible=disponible, vue=vue, liens=liens,
-                     points_carte=terrain.points_carte(vue),
+                     points_carte=terrain.points_carte(vue), reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
                      travaux=travaux, depart=terrain.DEPART, distance=distance,
                      rayon_arbres=terrain.RAYON_ARBRES, rayon_entraves=terrain.RAYON_ENTRAVES)
 

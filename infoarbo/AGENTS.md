@@ -28,8 +28,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   des arbres utilise Leaflet 1.9.4 et affiche l’attribution OpenStreetMap.
 - `terrain.py` prépare l’index de recherche à partir de la dernière
   capture et des adresses municipales. La vue de terrain lit les
-  entraves depuis le fichier synchronisé et affiche la distance routière
-  estimée par OSRM.
+  entraves et leurs impacts depuis les CSV synchronisés. Elle affiche
+  la distance routière estimée par OSRM.
 
 ## Conventions de modification
 
@@ -80,9 +80,11 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   de celle d’une adresse et conserve l’adresse choisie pendant la sélection
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 - Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
-  Synchronise les points des arbres à proximité avec la pagination. Calcule
-  la distance pour la destination sélectionnée et respecte la limite du
-  routeur public. Utilise l’identifiant d’adresse municipal pour les entraves.
+  Affiche les dix arbres les plus proches à moins de 50 m, deux par page,
+  et synchronise leurs points avec la pagination. Calcule la distance
+  pour la destination sélectionnée et respecte la limite du
+  routeur public. Utilise l’identifiant d’adresse municipal pour le lien
+  des entraves, et l’identifiant de demande pour joindre les impacts aux permis.
 
 ## Commandes de travail
 
@@ -123,8 +125,9 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just sync data quartierreferencehabitation.geojson` télécharge les limites
   des quartiers pour le rapprochement avec la canopée de 2019.
 - `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
-  `just sync data entraves-travaux-en-cours.csv` actualise les entraves
-  consultées par le mode terrain.
+  `just sync data entraves-travaux-en-cours.csv` et
+  `just sync data impacts-entraves-travaux-en-cours.csv` actualisent les
+  travaux consultés par le mode terrain.
 - `just site` lance l’aperçu Flask à `/infoarbo/` et écoute sur `0.0.0.0:5000`.
 - `just test-ckan URL` vérifie par HTTP les pages et téléchargements d’un
   catalogue publié via CKAN ou l’aperçu Flask.

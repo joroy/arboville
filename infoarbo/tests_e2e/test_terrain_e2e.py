@@ -15,8 +15,7 @@ from ckanext.infoarbo.local import creer_app
 
 
 PROJET = Path(__file__).resolve().parents[1]
-DEBUT_TRONCON = "CHARLES‑DE‑SALABERRY‑ET‑LOUIS‑HIPPOLYTE‑LA‑FONTAINE AVENUE"
-FIN_TRONCON = "MONKLAND AVENUE"
+RUE_LONGUE = "CHARLES‑DE‑SALABERRY‑ET‑LOUIS‑HIPPOLYTE‑LA‑FONTAINE"
 COLONNES_MUNICIPALES = (
     "INV_TYPE EMP_NO ARROND ARROND_NOM Rue Rue_cote No_civique Emplacement "
     "Sigle Essence_latin Essence_fr Essence_ang DHP Date_Releve Date_Plantation "
@@ -41,7 +40,7 @@ def base_url(tmp_path_factory):
             {"EMP_NO": 42, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R", "Rue": "Rue de l’Église",
              "No_civique": "12", "LOCALISATION": "Devant le 12", "Sigle": "ACSA", "Essence_fr": "Érable argenté",
              "Essence_latin": "Acer saccharinum", "DHP": 32, "Date_Releve": "2022-06-01",
-             "Rue_de": DEBUT_TRONCON, "Rue_a": FIN_TRONCON,
+             "Rue_de": f"{RUE_LONGUE} AVENUE", "Rue_a": "MONKLAND AVENU",
              "Longitude": -73.57, "Latitude": 45.459},
             {"EMP_NO": 42, "ARROND": 24, "ARROND_NOM": "Lachine", "INV_TYPE": "H", "NOM_PARC": "Parc du quartier",
              "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
@@ -49,7 +48,7 @@ def base_url(tmp_path_factory):
             *({"EMP_NO": 500 + distance, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R",
                "Sigle": "ACSA", "Essence_fr": "Érable argenté", "Essence_latin": "Acer saccharinum", "DHP": 31,
                "Longitude": -73.57002, "Latitude": 45.4593 + distance / 111_320}
-              for distance in (35, 37, 39, 41, 43, 51)),
+              for distance in (*range(35, 46), 51)),
         ))
     contenu = releve.read_bytes()
     empreinte = hashlib.sha256(contenu).hexdigest()
@@ -66,8 +65,14 @@ def base_url(tmp_path_factory):
         encoding="utf-8",
     )
     (donnees / "entraves-travaux-en-cours.csv").write_text(
-        "latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
-        "45.4593,-73.57003,Rue de l’Église,Excavation,OCC-TEST,2020-01-01T00:00:00Z,2099-01-01T00:00:00Z\n",
+        "id,latitude,longitude,occupancy_name,reason_category,permit_permit_id,duration_start_date,duration_end_date\n"
+        "demande-test,45.4593,-73.57003,Rue de l’Église,Excavation,OCC-TEST,2020-01-01T00:00:00Z,2099-01-01T00:00:00Z\n",
+        encoding="utf-8",
+    )
+    (donnees / "impacts-entraves-travaux-en-cours.csv").write_text(
+        "id_request,streetimpacttype,sidewalk_blockedtype,bikepath_blockedtype,name,fromname,toname\n"
+        "demande-test,Voie de stationnement obstruée,Aucun impact / non applicable,Barrée,"
+        "Rue de l’Église,rue A,rue B\n",
         encoding="utf-8",
     )
     publication = subprocess.run(
@@ -112,17 +117,18 @@ def test_selection_et_preparation_du_trajet(page, largeur):
 
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
-    debut_troncon = page.get_by_text(DEBUT_TRONCON, exact=True)
-    expect(debut_troncon).to_be_visible()
-    assert debut_troncon.evaluate("element => element.offsetHeight > parseFloat(getComputedStyle(element).lineHeight)")
-    assert debut_troncon.evaluate("element => element.scrollWidth === element.clientWidth")
-    expect(page.get_by_text(FIN_TRONCON, exact=True)).to_be_visible()
+    intersection = page.get_by_text(f"{RUE_LONGUE}/MONKLAND", exact=True)
+    expect(page.get_by_text("Intersection", exact=True)).to_be_visible()
+    expect(intersection).to_be_visible()
+    assert intersection.evaluate("element => element.offsetHeight > parseFloat(getComputedStyle(element).lineHeight)")
+    assert intersection.evaluate("element => element.scrollWidth === element.clientWidth")
     expect(page.get_by_text("Capture arboricole du 2026-12-07 20:24, heure de Montréal.")).to_be_visible()
     expect(carte.locator("path.leaflet-interactive")).to_have_count(1)
     expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
     expect(carte.get_by_role("link", name="Contributeurs d’OpenStreetMap")).to_be_visible()
 
     lien = page.get_by_role("link", name="Voir dans Street View")
+    expect(lien).to_have_class("ia-bouton ia-bouton-secondaire")
     panorama = urlsplit(lien.get_attribute("href"))
     assert panorama.netloc == "www.google.com"
     assert parse_qs(panorama.query)["viewpoint"] == ["45.459000,-73.570000"]
@@ -157,12 +163,24 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     expect(page.get_by_text("Acer saccharinum", exact=True)).to_be_visible()
     expect(page.get_by_text("ACSA", exact=True)).to_be_visible()
     expect(page.get_by_text("Coordonnées de l’adresse · 45.459300, -73.570020")).to_be_visible()
-    expect(page.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
+    acces = page.get_by_role("region", name="Accès au site")
+    expect(acces.get_by_text("Permis OCC-TEST", exact=False)).to_be_visible()
+    expect(acces.get_by_text("entre rue A et rue B", exact=False)).to_be_visible()
+    expect(acces.get_by_text("Chaussée · Voie de stationnement obstruée", exact=True)).to_be_visible()
+    expect(acces.get_by_text("Voie cyclable · Barrée", exact=True)).to_be_visible()
+    expect(acces.get_by_text("Aucun impact / non applicable")).to_have_count(0)
     expect(page.get_by_role("link", name="Vérifier le réseau de camionnage")).to_have_count(0)
     proches = page.get_by_role("region", name="Arbres à proximité")
     carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
-    expect(proches.get_by_role("listitem")).to_have_count(5)
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(6)
+    expect(proches.get_by_role("listitem")).to_have_count(2)
+    expect(proches.get_by_text("Page 1 sur 5 · 10 arbres")).to_be_visible()
+    expect(proches.get_by_text("La liste est limitée", exact=False)).to_have_count(0)
+    expect(proches.get_by_role("listitem").first).to_contain_text("(DHP - 32 cm)")
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
+    arbre_sur_carte = carte.locator('path[fill="#005eb8"]')
+    expect(arbre_sur_carte).to_have_count(1)
+    expect(carte.locator('path[fill="#a6192e"]')).to_have_count(1)
+    expect(carte.locator('path[fill="#146051"]')).to_have_count(1)
     expect(proches.get_by_role("link", name="Érable argenté · nº 42")).to_have_attribute("aria-current", "true")
     expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
     expect(carte.get_by_role("button", name="Zoom avant")).to_have_attribute("aria-disabled", "true")
@@ -170,12 +188,19 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     expect(carte.locator("img.leaflet-tile-loaded[src*='/18/']").first).to_be_visible()
     expect(carte.locator(".leaflet-zoom-anim")).to_have_count(0)
     proches.get_by_role("link", name="Suivante").click()
-    expect(proches.get_by_role("listitem")).to_have_count(1)
+    expect(proches.get_by_text("Page 2 sur 5 · 10 arbres")).to_be_visible()
+    expect(proches.get_by_role("link", name="Érable argenté · nº 536")).to_be_visible()
+    proches.get_by_role("link", name="Fin").click()
+    expect(proches.get_by_text("Page 5 sur 5 · 10 arbres")).to_be_visible()
+    expect(proches.get_by_role("listitem")).to_have_count(2)
+    expect(proches.get_by_role("link", name="Érable argenté · nº 542")).to_be_visible()
     expect(proches.get_by_role("link", name="Érable argenté · nº 543")).to_be_visible()
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(2)
+    expect(proches.get_by_role("link", name="Suivante")).to_have_count(0)
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
+    expect(arbre_sur_carte).to_have_count(0)
     assert "543" in carte.get_attribute("data-points-terrain")
-    proches.get_by_role("link", name="Précédente").click()
-    expect(proches.get_by_role("listitem")).to_have_count(5)
+    proches.get_by_role("link", name="Début").click()
+    expect(proches.get_by_text("Page 1 sur 5 · 10 arbres")).to_be_visible()
 
     def simuler_montreal(url):
         assert parse_qs(urlsplit(url).query) == {"q": ["14 rue de l'Église"]}
@@ -197,7 +222,10 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, monkeypatch):
     expect(page.get_by_role("heading", name="Érable argenté · nº 535")).to_be_visible()
     expect(page.get_by_text("Coordonnées de l’arbre · 45.459614, -73.570020")).to_be_visible()
     expect(proches.get_by_role("link", name="Érable argenté · nº 535")).to_have_attribute("aria-current", "true")
-    expect(carte.locator("path.leaflet-interactive")).to_have_count(6)
+    expect(carte.locator("path.leaflet-interactive")).to_have_count(3)
+    expect(arbre_sur_carte).to_have_count(1)
+    arbre_sur_carte.click()
+    expect(carte.get_by_text("Arbre sélectionné · nº 535", exact=True)).to_be_visible()
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")

@@ -69,6 +69,8 @@ def test_accueil_et_catalogue_des_artefacts(portail):
 
     assert client.get("/").location == "/infoarbo/"
     accueil = client.get("/infoarbo/").get_data(as_text=True)
+    assert "<title>Info Arbo Montréal</title>" in accueil
+    assert 'class="ia-marque" href="/infoarbo/">Info Arbo Montréal</a>' in accueil
     assert "Les arbres publics de Montréal" in accueil
     assert "/infoarbo/image/distribution-dhp.png" in accueil
     assert ">Explorer la distribution</a>" in accueil

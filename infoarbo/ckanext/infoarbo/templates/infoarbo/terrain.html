@@ -17,7 +17,7 @@
 <li>
     <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine, page=page) }}#destination"{% if vue.arbre and vue.arbre.id == arbre.id %} aria-current="true"{% endif %}>
         {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
-    </a>
+    </a>{% if arbre.dhp %} (DHP - {{ arbre.dhp.removesuffix('.0') | replace('.', ',') }} cm){% endif %}
     <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}{% if arbre.distance is defined %} · {{ arbre.distance }} m{% endif %}</span>
 </li>
 {% endmacro %}
@@ -107,7 +107,7 @@
         {% if liens %}
         <div class="ia-terrain-actions">
             <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps</a>
-            {% if liens.panorama %}<a href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
+            {% if liens.panorama %}<a class="ia-bouton ia-bouton-secondaire" href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
         </div>
         {% else %}
         <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>
@@ -132,8 +132,7 @@
             {{ renseignement('Repère de terrain', arbre.localisation) }}
             {{ renseignement('Code de localisation', arbre.repere) }}
             {{ renseignement('Côté de rue', {'N': 'Nord', 'S': 'Sud', 'E': 'Est', 'O': 'Ouest'}.get(arbre.cote, arbre.cote)) }}
-            {{ renseignement('Début du tronçon', arbre.rue_de) }}
-            {{ renseignement('Fin du tronçon', arbre.rue_a) }}
+            {{ renseignement('Intersection' if reperes_troncon | length > 1 else 'Repère du tronçon', reperes_troncon | join('/')) }}
             {{ renseignement('Parc', arbre.parc) }}
             {{ renseignement('Code du parc', arbre.code_parc) }}
             {{ renseignement('Secteur du parc', arbre.secteur) }}
@@ -171,6 +170,17 @@
             <li><strong>{{ signalement.rue or 'Entrave' }}</strong> · {{ signalement.distance }} m
                 {% if signalement.motif %}<span>{{ signalement.motif }}</span>{% endif %}
                 <span>Fin prévue le {{ signalement.fin }}{% if signalement.permis %} · Permis {{ signalement.permis }}{% endif %}</span>
+                {% if signalement.impacts %}
+                <ul class="ia-terrain-impacts">
+                    {% for impact in signalement.impacts %}
+                    <li><strong>{{ impact.rue or 'Tronçon touché' }}</strong>
+                        {% if impact.debut and impact.fin %} · entre {{ impact.debut }} et {{ impact.fin }}
+                        {% elif impact.debut or impact.fin %} · près de {{ impact.debut or impact.fin }}{% endif %}
+                        {% for libelle, effet in impact.effets %}<span>{{ libelle }} · {{ effet }}</span>{% endfor %}
+                    </li>
+                    {% endfor %}
+                </ul>
+                {% endif %}
             </li>
             {% endfor %}
         </ul>
