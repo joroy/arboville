@@ -505,11 +505,12 @@ class TestInfoArbo:
         joyplot = draw_dhp(capture["distributions"], capture["date_capture"], 5)
         request.addfinalizer(lambda: plt.close(joyplot))
         axis = joyplot.axes[0]
+        assert axis.get_xlim() == (0, 100)
         assert len(axis.images) == 2
         for image in axis.images:
             assert to_hex(image.to_rgba(0)) == "#097d6c"
-            assert to_hex(image.to_rgba(150)) == "#763e91"
-        assert all(image.get_clim() == (0, 150) for image in axis.images)
+            assert to_hex(image.to_rgba(100)) == "#763e91"
+        assert all(image.get_clim() == (0, 100) for image in axis.images)
         assert to_hex(axis.lines[0].get_color()) == "#212529"
         stats_axis, colorbar = joyplot.axes[1:]
         assert colorbar.get_ylabel() == "DHP (cm)"
@@ -520,11 +521,13 @@ class TestInfoArbo:
             "Canopée\n2019", "—", "26,1\u202f%", "—",
         ]
         mean_markers = next(item for item in axis.collections if item.get_label() == "DHP moyen")
-        np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [113, 60])
+        np.testing.assert_allclose(mean_markers.get_offsets()[:, 0], [60])
+        assert "Moyenne 113,0 cm hors cadre" in axis.get_yticklabels()[0].get_text()
+        assert "4 mesures à partir de 100 cm" in joyplot.texts[0].get_text()
         assert axis.get_yticks().tolist() == [2, 1, 0]
         assert axis.get_yticklabels()[-1].get_text().splitlines()[0] == "Autre"
         ticks = axis.get_xticks()
-        np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 150)], np.arange(0, 151, 10))
+        np.testing.assert_array_equal(ticks[(ticks >= 0) & (ticks <= 100)], np.arange(0, 101, 10))
 
         destination = self.root / "graphiques"
         self.command(
@@ -536,6 +539,7 @@ class TestInfoArbo:
                 assert image.read(8) == b"\x89PNG\r\n\x1a\n"
         interactif = json.loads((destination / "distribution-dhp.json").read_text(encoding="utf-8"))
         assert interactif["capture"] == capture["date_capture"]
+        assert interactif["maximum_initial"] == 100
         assert interactif["lissage_initial"] == 8
         secteurs = {arrondissement["nom"]: arrondissement for arrondissement in interactif["arrondissements"]}
         assert secteurs["CDN"]["mesures"] == [[5, 1], [20, 1], [155, 2], [230, 1], [231, 1]]

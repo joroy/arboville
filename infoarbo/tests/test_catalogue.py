@@ -384,6 +384,8 @@ def test_joyplot_interactif_avec_un_graphique_de_reference(portail):
     assert 'data-joyplot="/infoarbo/telecharger/distribution-dhp.json"' in page
     assert "DHP minimal (cm)" in page
     assert 'id="joyplot-minimum" type="number" min="0" step="any" value="0"' in page
+    assert 'id="joyplot-maximum-curseur" type="range" min="1" max="100" step="1" value="100"' in page
+    assert 'id="joyplot-maximum" type="number" min="1" max="100" step="any" value="100"' in page
     assert "DHP maximal (cm)" in page and "Tous les déciles" in page
     assert "Arbres retenus" in page
     assert 'aria-label="Distribution du DHP par arrondissement"' in page
@@ -405,7 +407,8 @@ def test_joyplot_interactif_avec_un_graphique_de_reference(portail):
 @pytest.mark.parametrize("minimum, maximum, retenues, moyenne, grands, mediane", [
     (0, 5, 0, None, None, None),
     (0, 60, 4, 26.25, 25, 17.5),
-    (0, 231, 8, 495 / 7, 62.5, 70),
+    (0, 100, 7, 365 / 7, 400 / 7, 60),
+    (0, 231, 10, 695.5 / 9, 70, 80),
     (25, 80, 4, 61.25, 75, 70),
     (25.5, 80, 3, 220 / 3, 100, 80),
     (10.5, 24.5, 0, None, None, None),
@@ -416,7 +419,7 @@ def test_calcule_deciles_sur_mesures_brutes_et_filtrees(minimum, maximum, retenu
     script = """
         const { calculerProfil } = await import(process.argv[1]);
         const arrondissement = { nom: "CDN", canopee: 26.1, ecartees: 2,
-            mesures: [[10, 2], [25, 1], [60, 1], [80, 2], [230, 1], [231, 1]] };
+            mesures: [[10, 2], [25, 1], [60, 1], [80, 2], [100, 1], [100.5, 1], [230, 1], [231, 1]] };
         const [minimum, maximum] = process.argv.slice(2).map(Number);
         const grille = [minimum, (minimum + maximum) / 2, maximum];
         const calculer = (lissage) => calculerProfil(arrondissement, minimum, maximum, lissage, grille);
@@ -426,7 +429,7 @@ def test_calcule_deciles_sur_mesures_brutes_et_filtrees(minimum, maximum, retenu
                    capture_output=True, text=True, timeout=10, check=True)
     profil, lisse = json.loads(resultat.stdout)
     assert profil["retenues"] == retenues
-    assert profil["ecartees"] == 10 - retenues
+    assert profil["ecartees"] == 12 - retenues
     assert profil["moyenne"] == (pytest.approx(moyenne) if moyenne is not None else None)
     assert profil["grandsDhp"] == grands
     assert profil["deciles"][4] == mediane

@@ -12,8 +12,8 @@ from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
 import numpy as np
 
+from ckanext.infoarbo import DHP_DISPLAY_LIMIT
 
-DHP_DISPLAY_LIMIT = 150
 DHP_STEP = 0.25
 CANOPEE_CSV = Path(__file__).resolve().parent / "references" / "canopee-2019.csv"
 DHP_COLORMAP = LinearSegmentedColormap.from_list(
@@ -162,8 +162,7 @@ def draw_arbres_recenses(rows, date_capture):
 
 
 def draw_dhp(rows, date_capture, bandwidth):
-    max_dhp = max((row["fin"] or 0 for row in rows), default=0)
-    right = min(DHP_DISPLAY_LIMIT, max(5, max_dhp + 3 * bandwidth))
+    right = DHP_DISPLAY_LIMIT
     grid = np.linspace(0, right, math.ceil(right / DHP_STEP) + 1)
     profiles = []
     for (arrond, nom), borough_rows in groupby(rows, key=lambda row: (row["arrond"], row["nom"])):
@@ -260,9 +259,9 @@ def draw_dhp(rows, date_capture, bandwidth):
         "Répartition des diamètres · L’aire sous la courbe indique la proportion d’arbres"
         f" · Lissage de {bandwidth:g} cm"
     )
-    if max_dhp > DHP_DISPLAY_LIMIT:
-        outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= DHP_DISPLAY_LIMIT)
-        footer += f"\n{format_count(outside)} mesures à partir de {DHP_DISPLAY_LIMIT} cm hors cadre, incluses dans les pourcentages"
+    outside = sum(row["nb_fiches"] for row in rows if (row["debut"] or 0) >= right)
+    if outside:
+        footer += f"\n{format_count(outside)} mesures à partir de {right} cm dans les classes hors cadre, incluses dans les pourcentages"
     figure.text(0.99, 0.01, footer, ha="right", va="bottom", fontsize=9, color="#637381")
     figure.get_layout_engine().set(rect=(0, 0.07, 1, 0.93))
     return figure

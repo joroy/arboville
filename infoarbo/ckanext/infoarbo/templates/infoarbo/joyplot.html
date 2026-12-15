@@ -12,8 +12,8 @@
             <div class="ia-joyplot-parametre">
                 <label for="joyplot-maximum">DHP maximal (cm)</label>
                 <div class="ia-joyplot-reglage">
-                    <input id="joyplot-maximum-curseur" type="range" min="1" step="1" aria-label="Curseur du DHP maximal en centimètres">
-                    <input id="joyplot-maximum" type="number" min="1" step="any" required>
+                    <input id="joyplot-maximum-curseur" type="range" min="1" max="{{ dhp_maximal }}" step="1" value="{{ dhp_maximal }}" aria-label="Curseur du DHP maximal en centimètres">
+                    <input id="joyplot-maximum" type="number" min="1" max="{{ dhp_maximal }}" step="any" value="{{ dhp_maximal }}" required>
                 </div>
             </div>
             <div class="ia-joyplot-parametre">

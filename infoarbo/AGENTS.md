@@ -58,10 +58,11 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   paire `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
 - Pour le joyplot, utilise les classes de DHP de 5 cm de DuckDB et garde
   les mêmes échelles et le même lissage pour tous les arrondissements.
-  Dans le PNG de référence, les mesures à partir de 150 cm contribuent
-  à la densité. Indique leur nombre sous le graphique. Dans la vue
-  interactive, les deux bornes sont inclusives et les déciles se calculent sur les
-  mesures retenues avant le lissage.
+  Limite l’axe et les contrôles du DHP à 100 cm. Dans le PNG de référence,
+  les mesures des classes qui commencent à 100 cm ou plus contribuent à
+  la densité. Indique leur nombre sous le graphique. Dans la vue interactive,
+  les deux bornes sont inclusives et les déciles se calculent sur les mesures
+  retenues avant le lissage.
 - Pour le suivi, sélectionne la dernière capture selon le calendrier de
   Montréal et conserve les lacunes. Au bilan annuel, rapporte la dernière
   capture de l’année et le nombre de mois où l’arrondissement est présent.

@@ -163,8 +163,7 @@ async function ouvrirJoyplot(section) {
         const lissage = formulaire.querySelector("#joyplot-lissage");
         const deciles = formulaire.querySelector("#joyplot-deciles");
         const erreur = section.querySelector(".ia-joyplot-erreur");
-        const observables = donnees.arrondissements.map((ligne) => ligne.mesures.at(-1)?.[0] || 0);
-        const maximumObserve = Math.max(donnees.maximum_initial, Math.ceil(Math.max(...observables)));
+        const plafondDhp = Number(maximum.max);
 
         let demande;
         let profils;
@@ -221,8 +220,8 @@ async function ouvrirJoyplot(section) {
             });
         }
 
-        relier(minimum, maximumObserve, 0);
-        relier(maximum, maximumObserve, donnees.maximum_initial);
+        relier(minimum, plafondDhp, 0);
+        relier(maximum, plafondDhp, plafondDhp);
         relier(lissage, Math.max(20, Math.ceil(donnees.lissage_initial)), donnees.lissage_initial);
         deciles.addEventListener("change", () => {
             if (profils) afficher();

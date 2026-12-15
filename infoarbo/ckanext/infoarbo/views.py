@@ -8,7 +8,7 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, request,
 from .apercu import lire_apercu
 from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
 from .diversite import preparer_graphiques
-from . import terrain
+from . import DHP_DISPLAY_LIMIT, terrain
 
 
 FICHIERS_DIVERSITE = ("diversite-par-arrondissement.csv", "composition-taxonomique.csv")
@@ -151,7 +151,8 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (UnicodeError, csv.Error):
                 pass
         return rendu("infoarbo/ressource.html", cadre=cadre, lien=lien, titre=fichier.titre,
-                     fichier=fichier, apercu=apercu, recherche=recherche, joyplot_interactif=joyplot_interactif)
+                     fichier=fichier, apercu=apercu, recherche=recherche, joyplot_interactif=joyplot_interactif,
+                     dhp_maximal=DHP_DISPLAY_LIMIT)
 
     @routes.get("/telecharger/<nom>")
     def telecharger(nom):
