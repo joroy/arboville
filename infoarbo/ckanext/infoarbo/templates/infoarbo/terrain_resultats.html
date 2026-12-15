@@ -18,9 +18,9 @@
 <div data-terrain-contenu>
     {% if not disponible %}
     <p>La recherche sera disponible après la prochaine publication du relevé arboricole.</p>
-    {% elif vue %}
+    {% else %}
     <div data-terrain-zone="resultats">
-    {% if vue.arbres or vue.adresses %}
+    {% if vue and (vue.arbres or vue.adresses) %}
     <p class="ia-terrain-source">Capture arboricole du {{ vue.capture }}, heure de Montréal.</p>
     {% if vue.arbres | length > 1 or vue.adresses | length > 1 or (vue.adresses and vue.arbres) %}
     <section aria-labelledby="terrain-resultats">
@@ -37,14 +37,14 @@
         {% if vue.limite %}<p>Les 24 premiers arbres sont affichés. Affinez la recherche avec le numéro d’emplacement.</p>{% endif %}
     </section>
     {% endif %}
-    {% else %}
+    {% elif vue %}
     <p role="status">Aucun arbre ni aucune adresse officielle ne correspond à la recherche.</p>
     {% endif %}
 
     </div>
 
-    {% set lieu = vue.lieu %}
-    {% set arbre = vue.arbre %}
+    {% set lieu = vue.lieu if vue else none %}
+    {% set arbre = vue.arbre if vue else none %}
     <section id="destination" aria-labelledby="terrain-destination"{% if not (lieu or points_carte) %} hidden{% endif %}>
         <div data-terrain-zone="destination">
         <h2 id="terrain-destination">

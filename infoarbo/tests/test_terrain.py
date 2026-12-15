@@ -183,6 +183,43 @@ def test_fragments_terrain(portail_terrain, monkeypatch, fragment, appel_osrm, t
     assert destinations == ([(45.459, -73.57)] if appel_osrm else [])
 
 
+@pytest.mark.parametrize(("lat", "lon", "adresse", "texte"), (
+    (45.45905, -73.57002, "12 rue de l'Église", "Coordonnées de l’adresse · 45.459050, -73.570020"),
+    (45.4592, -73.57, "14 rue de l'Église", "Arbre le plus proche du 14–18 rue de l&#39;Église"),
+    (45.459, -73.57, None, "Coordonnées de l’arbre · 45.459000, -73.570000"),
+    (45.44, -73.65, None, "Chêne rouge · nº 42"),
+))
+def test_position_terrain_retrouve_le_repere_le_plus_proche(portail_terrain, lat, lon, adresse, texte):
+    client, _ = portail_terrain
+    reponse = client.post("/infoarbo/terrain/position", json={"latitude": lat, "longitude": lon})
+    assert reponse.status_code == 200
+    url = urlsplit(reponse.json["url"])
+    parametres = parse_qs(url.query)
+    assert set(parametres) == ({"q", "selection"} if adresse else {"selection"})
+    if adresse:
+        assert parametres["q"] == [adresse]
+        assert parametres["selection"][0].startswith("adresse:")
+    else:
+        assert parametres["selection"][0].startswith(f"{'a' * 64}:")
+    html = client.get(url.path, query_string=url.query).get_data(as_text=True)
+    assert texte in html
+
+
+@pytest.mark.parametrize(("position", "statut"), (
+    ({"latitude": 45.43, "longitude": -73.65}, 200),
+    ({"latitude": 48.85, "longitude": 2.35}, 200),
+    ({"latitude": 100, "longitude": -73.65}, 400),
+    ({"latitude": "inconnue", "longitude": -73.65}, 400),
+    ({"longitude": -73.65}, 400),
+))
+def test_position_terrain_sans_repere_ou_invalide(portail_terrain, position, statut):
+    client, _ = portail_terrain
+    reponse = client.post("/infoarbo/terrain/position", json=position)
+    assert reponse.status_code == statut
+    if statut == 200:
+        assert reponse.json == {"url": None, "rayon": 300}
+
+
 @pytest.mark.parametrize(("publie", "message"), (
     (True, "Aucun arbre ni aucune adresse officielle ne correspond"),
     (False, "La recherche sera disponible après la prochaine publication du relevé arboricole"),

@@ -87,6 +87,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   pour la destination sélectionnée et respecte la limite du
   routeur public. Utilise l’identifiant d’adresse municipal pour le lien
   des entraves, et l’identifiant de demande pour joindre les impacts aux permis.
+- Pour « Votre position », trouve le point de référence le plus proche dans
+  l’index SQLite à 300 m ou moins et privilégie l’adresse en cas d’égalité.
+  Garde les coordonnées transmises par le navigateur hors des URL.
 
 ## Commandes de travail
 

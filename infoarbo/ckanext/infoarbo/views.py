@@ -91,6 +91,25 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         except sqlite3.Error:
             abort(503)
 
+    @routes.post("/terrain/position")
+    def position_terrain():
+        position = request.get_json(silent=True)
+        if not isinstance(position, dict):
+            abort(400)
+        lat, lon = position.get("latitude"), position.get("longitude")
+        if (type(lat) not in (int, float) or type(lon) not in (int, float)
+                or not (-90 <= lat <= 90 and -180 <= lon <= 180)):
+            abort(400)
+        index = index_terrain(dossiers())
+        if index is None:
+            abort(503)
+        try:
+            reference = terrain.reference_position(index, (lat, lon))
+        except sqlite3.Error:
+            abort(503)
+        url = lien("infoarbo.mode_terrain", **reference) + "#destination" if reference else None
+        return jsonify(url=url, rayon=terrain.RAYON_POSITION)
+
     @routes.get("/terrain")
     def mode_terrain():
         fragment = request.args.get("fragment")
@@ -100,7 +119,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         recherche = request.args.get("q", "").strip()[:150]
         selection = request.args.get("selection", "")[:85]
         vue = None
-        if recherche and disponible:
+        if disponible and (recherche or selection):
             try:
                 vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int))
             except sqlite3.Error:

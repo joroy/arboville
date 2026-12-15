@@ -42,6 +42,7 @@ OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
 SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
 RAYON_ARBRES = 50
 MAX_ARBRES_PROCHES = 10
+RAYON_POSITION = 300
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
 MAX_SUGGESTIONS = 8
@@ -160,6 +161,7 @@ def produire_index(arbres, adresses, chemin):
         base.execute("CREATE INDEX arbres_latitude ON arbres (latitude)")
         base.execute("CREATE INDEX adresses_rue ON adresses (cle_rue)")
         base.execute("CREATE INDEX adresses_civique ON adresses (cle_debut, rue, cle_rue)")
+        base.execute("CREATE INDEX adresses_latitude ON adresses (latitude)")
 
 
 def ouvrir_index(chemin):
@@ -168,14 +170,14 @@ def ouvrir_index(chemin):
     return closing(base)
 
 
-def adresses_exactes(base, numero, rue):
+def adresses_exactes(base, numero, rue, adresse_prioritaire=None):
     numero = cle_civique(numero)
     return base.execute(f"""
         SELECT rowid AS id, civique, rue, latitude, longitude FROM adresses
         WHERE cle_rue = :rue AND ({CIVIQUE_OFFICIEL})
-        ORDER BY rue, civique, id LIMIT :limite
+        ORDER BY (rowid IS NOT :priorite), rue, civique, id LIMIT :limite
     """, {"rue": cle_rue(rue), "numero": numero, "rang": rang_civique(numero) if numero.isdecimal() else None,
-          "limite": MAX_RESULTATS}).fetchall()
+          "limite": MAX_RESULTATS, "priorite": adresse_prioritaire}).fetchall()
 
 
 def suggerer_emplacements(base, prefixe):
@@ -246,14 +248,44 @@ def distance_metres(point, lat, lon):
     return hypot(111_320 * (point[0] - lat), facteur_longitude(point[0]) * (point[1] - lon))
 
 
-def arbres_voisins(base, point):
+def bornes_proximite(point, rayon):
     lat, lon = point
-    delta_lat = RAYON_ARBRES / 111_320
-    delta_lon = RAYON_ARBRES / facteur_longitude(lat)
+    delta_lat = rayon / 111_320
+    delta_lon = rayon / facteur_longitude(lat)
+    return lat - delta_lat, lat + delta_lat, lon - delta_lon, lon + delta_lon
+
+
+def reference_position(chemin, point):
+    if not coordonnees(*point):
+        return None
+    bornes = bornes_proximite(point, RAYON_POSITION)
+    with ouvrir_index(chemin) as base:
+        candidats = base.execute("""
+            SELECT rowid AS id, civique, rue, latitude, longitude, 0 AS priorite FROM adresses
+            WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
+            UNION ALL
+            SELECT rowid, '', '', latitude, longitude, 1 FROM arbres
+            WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
+        """, (*bornes, *bornes))
+        reperes = ((distance_metres(point, ligne["latitude"], ligne["longitude"]), ligne["priorite"], ligne["id"], ligne)
+                   for ligne in candidats)
+        plus_proche = min(reperes, key=lambda candidat: candidat[:3], default=None)
+        if plus_proche is None or plus_proche[0] > RAYON_POSITION:
+            return None
+
+        _, priorite, identifiant, ligne = plus_proche
+        if priorite == 0:
+            debut = ligne["civique"].split("–", 1)[0]
+            return {"q": f"{debut} {ligne['rue']}", "selection": f"adresse:{identifiant}"}
+        empreinte = base.execute("SELECT empreinte FROM metadonnees").fetchone()["empreinte"]
+        return {"selection": f"{empreinte}:{identifiant}"}
+
+
+def arbres_voisins(base, point):
     candidats = base.execute("""
         SELECT rowid AS id, * FROM arbres
         WHERE latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
-    """, (lat - delta_lat, lat + delta_lat, lon - delta_lon, lon + delta_lon))
+    """, bornes_proximite(point, RAYON_ARBRES))
     voisins = []
     for ligne in candidats:
         distance = distance_metres(point, ligne["latitude"], ligne["longitude"])
@@ -268,7 +300,10 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
         correspondance = NUMERO_EMPLACEMENT.fullmatch(recherche)
-        if correspondance:
+        selection_directe = re.fullmatch(rf"{re.escape(meta['empreinte'])}:([0-9]+)", selection) if not recherche else None
+        if selection_directe:
+            arbres = base.execute("SELECT rowid AS id, * FROM arbres WHERE rowid = ?", (selection_directe[1],)).fetchall()
+        elif correspondance:
             arbres = base.execute("""
                 SELECT rowid AS id, * FROM arbres WHERE numero = ? ORDER BY id LIMIT ?
             """, (str(int(correspondance[1])), MAX_RESULTATS + 1)).fetchall()
@@ -280,7 +315,8 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
                     SELECT rowid AS id, * FROM arbres
                     WHERE cle_rue = ? AND cle_civique = ? ORDER BY id LIMIT ?
                 """, (cle_rue(rue), cle_civique(numero), MAX_RESULTATS + 1)).fetchall()
-                adresses = adresses_exactes(base, numero, rue)
+                choix_adresse = re.fullmatch(r"adresse:([0-9]{1,19})", selection)
+                adresses = adresses_exactes(base, numero, rue, choix_adresse[1] if choix_adresse else adresse_id)
         adresse_choisie = next((adresse for adresse in adresses if f"adresse:{adresse['id']}" == selection), None)
         adresse_reference = adresse_choisie or next((adresse for adresse in adresses if adresse["id"] == adresse_id), None)
         if adresse_reference is None and len(adresses) == 1:

@@ -204,7 +204,7 @@ function preparerCarteTerrain(conteneur, indicationTuiles) {
                 if (point.selectionne) marqueur.bringToFront();
             }
             placer();
-            return;
+            return carte;
         }
 
         for (const { etiquette } of etiquettes) etiquette.getElement().hidden = true;
@@ -251,6 +251,7 @@ function preparerCarteTerrain(conteneur, indicationTuiles) {
         }
         if (marqueurSelectionne) marqueurSelectionne.bringToFront();
         placer();
+        return carte;
     };
 }
 
@@ -275,10 +276,16 @@ if (conteneurCarte && window.L) {
     const trajet = contenu.querySelector('[data-terrain-zone="trajet"]');
     const message = document.querySelector("[data-terrain-message]");
     const zones = contenu.querySelectorAll("[data-terrain-zone]");
+    let rechercheAffichee = new URL(location.href).searchParams.get("q") || "";
     let requeteSelection;
     let requeteTrajet;
 
-    async function afficherSelection(url, ajouterHistorique, montrerDestination = false) {
+    function afficherMessage(texte) {
+        message.textContent = texte;
+        message.hidden = false;
+    }
+
+    async function afficherSelection(url, { ajouterHistorique = false, montrerDestination = false, centrerCarte = false } = {}) {
         requeteSelection?.abort();
         const controleur = new AbortController();
         requeteSelection = controleur;
@@ -299,7 +306,14 @@ if (conteneurCarte && window.L) {
             }
             destination.hidden = resultats.querySelector("#destination").hidden;
             conteneurCarte.dataset.pointsTerrain = donneesCarte;
-            actualiserCarte(points);
+            const carte = actualiserCarte(points);
+            if (centrerCarte && carte) carte.panTo(points[0].position, { animate: false });
+            const recherche = new URL(url).searchParams.get("q") || "";
+            if (recherche !== rechercheAffichee) {
+                champ.value = recherche;
+                fermerSuggestions();
+                rechercheAffichee = recherche;
+            }
             if (ajouterHistorique && url !== location.href) history.pushState(null, "", url);
 
             if (montrerDestination && !destination.hidden) {
@@ -316,8 +330,7 @@ if (conteneurCarte && window.L) {
                 location.reload();
                 return;
             }
-            message.textContent = "Impossible de charger les renseignements de cet arbre. Réessaie.";
-            message.hidden = false;
+            afficherMessage("Impossible d’actualiser le mode terrain. Réessaie.");
             return;
         } finally {
             if (!signal.aborted) contenu.removeAttribute("aria-busy");
@@ -335,12 +348,63 @@ if (conteneurCarte && window.L) {
         }
     }
 
+    const boutonPosition = formulaire.querySelector("[data-position-terrain]");
+    boutonPosition.hidden = false;
+    boutonPosition.addEventListener("click", async () => {
+        if (!window.isSecureContext) {
+            afficherMessage("Ouvre le site en HTTPS ou sur localhost pour utiliser la localisation.");
+            return;
+        }
+        if (!navigator.geolocation) {
+            afficherMessage("La localisation est indisponible dans ce navigateur.");
+            return;
+        }
+
+        const selectionPrecedente = requeteSelection;
+        boutonPosition.disabled = true;
+        afficherMessage("Recherche de votre position…");
+        try {
+            const { coords: { latitude, longitude } } = await new Promise((resoudre, rejeter) => {
+                navigator.geolocation.getCurrentPosition(resoudre, rejeter, { enableHighAccuracy: true, timeout: 10000 });
+            });
+            if (selectionPrecedente !== requeteSelection) return;
+
+            const headers = { "Content-Type": "application/json" };
+            const jeton = document.querySelector('meta[name="_csrf_token"], meta[name="csrf-token"]')?.content;
+            if (jeton) headers["X-CSRFToken"] = jeton;
+            const reponse = await fetch(boutonPosition.dataset.positionTerrain, {
+                method: "POST", headers, body: JSON.stringify({ latitude, longitude }),
+            });
+            if (selectionPrecedente !== requeteSelection) return;
+            if (!reponse.ok) throw new Error("Recherche par position indisponible");
+            const { url, rayon } = await reponse.json();
+            if (selectionPrecedente !== requeteSelection) return;
+            if (!url) {
+                afficherMessage(`Aucune adresse ni aucun arbre recensé à ${rayon} m ou moins de votre position.`);
+                return;
+            }
+            afficherSelection(new URL(url, document.baseURI).href, {
+                ajouterHistorique: true, montrerDestination: true, centrerCarte: true,
+            });
+        } catch (erreur) {
+            if (selectionPrecedente !== requeteSelection) return;
+            const erreurs = {
+                1: "Autorise la localisation dans le navigateur, puis réessaie.",
+                2: "L’appareil n’a pas pu déterminer votre position.",
+                3: "Le navigateur a mis trop de temps à déterminer votre position. Réessaie.",
+            };
+            afficherMessage(erreurs[erreur.code] || "Impossible de chercher près de votre position. Réessaie.");
+        } finally {
+            boutonPosition.disabled = false;
+        }
+    });
+
     contenu.addEventListener("click", (evenement) => {
         const lien = evenement.target.closest("[data-selection-terrain]");
         if (!lien || evenement.defaultPrevented || evenement.button !== 0
             || evenement.metaKey || evenement.ctrlKey || evenement.shiftKey || evenement.altKey) return;
         evenement.preventDefault();
-        afficherSelection(lien.href, true, !conteneurCarte.contains(lien));
+        afficherSelection(lien.href, { ajouterHistorique: true, montrerDestination: !conteneurCarte.contains(lien) });
     });
-    window.addEventListener("popstate", () => afficherSelection(location.href, false));
+    window.addEventListener("popstate", () => afficherSelection(location.href));
 }

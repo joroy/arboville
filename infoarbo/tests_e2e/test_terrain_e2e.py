@@ -277,6 +277,44 @@ def test_distance_openstreetmap_affichee_des_la_recherche(page, monkeypatch, tmp
     expect(trajet.get_by_role("button")).to_have_count(0)
 
 
+@pytest.mark.parametrize(("largeur", "latitude", "longitude", "titre", "coordonnees"), (
+    (390, 45.4593, -73.57002, "Érable argenté · nº 42", "Coordonnées de l’adresse · 45.459300, -73.570020"),
+    (1280, 45.44, -73.65, "Chêne rouge · nº 42", "Coordonnées de l’arbre · 45.440000, -73.650000"),
+), ids=("adresse", "arbre"))
+def test_position_centre_la_carte_sur_le_repere(page, largeur, latitude, longitude, titre, coordonnees):
+    page.set_viewport_size({"width": largeur, "height": 860})
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation({"latitude": latitude, "longitude": longitude})
+    page.goto("/infoarbo/terrain")
+    page.get_by_role("button", name="Votre position").click()
+
+    expect(page.get_by_role("heading", name=titre)).to_be_visible()
+    expect(page.get_by_text(coordonnees)).to_be_visible()
+    assert set(parse_qs(urlsplit(page.url).query)) <= {"q", "selection"}
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
+    repere = carte.locator('path[fill="#a6192e"]')
+    expect(repere).to_be_visible()
+    assert repere.evaluate("""repere => {
+        const carte = repere.closest('[data-points-terrain]').getBoundingClientRect();
+        const point = repere.getBoundingClientRect();
+        return Math.abs((carte.left + carte.right) - (point.left + point.right)) < 4
+            && Math.abs((carte.top + carte.bottom) - (point.top + point.bottom)) < 4;
+    }""")
+    page.go_back()
+    expect(carte).to_have_count(0)
+    expect(page.get_by_role("combobox")).to_have_value("")
+
+
+def test_position_refusee_laisse_la_recherche_manuelle_disponible(page):
+    page.add_init_script("""navigator.geolocation.getCurrentPosition = (succes, erreur) => erreur({code: 1});""")
+    page.goto("/infoarbo/terrain")
+    page.get_by_role("button", name="Votre position").click()
+    expect(page.get_by_role("status")).to_contain_text("Autorise la localisation")
+    page.get_by_role("combobox").fill("42")
+    page.get_by_role("button", name="Rechercher").click()
+    expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
+
+
 def test_suggestion_emplacement_au_clavier(page):
     page.goto("/infoarbo/terrain")
     champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")

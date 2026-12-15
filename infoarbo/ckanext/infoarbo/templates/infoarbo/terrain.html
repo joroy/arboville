@@ -2,7 +2,7 @@
 
 {% block styles %}
     {{ super() }}
-    {% if vue and (vue.arbres or vue.adresses) %}<link rel="stylesheet" href="{{ lien('infoarbo.static', filename='leaflet/leaflet.css') }}">{% endif %}
+    {% if disponible %}<link rel="stylesheet" href="{{ lien('infoarbo.static', filename='leaflet/leaflet.css') }}">{% endif %}
 {% endblock %}
 
 {% block infoarbo %}
@@ -17,7 +17,12 @@
                    placeholder="Ex. 6960 avenue Darlington ou 158413" maxlength="150" required>
             {% if disponible %}<ul id="terrain-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions de recherche" hidden></ul>{% endif %}
         </div>
-        <button class="ia-bouton" type="submit">Rechercher</button>
+        <div class="ia-terrain-boutons-recherche">
+            <button class="ia-bouton" type="submit">Rechercher</button>
+            {% if disponible %}
+            <button class="ia-bouton ia-bouton-secondaire" type="button" data-position-terrain="{{ lien('infoarbo.position_terrain') }}" hidden>Votre position</button>
+            {% endif %}
+        </div>
     </form>
     <p class="ia-terrain-source" data-terrain-message role="status" hidden></p>
     {% include "infoarbo/terrain_resultats.html" %}
@@ -27,6 +32,8 @@
         <a href="https://donnees.montreal.ca/dataset/info-travaux">entraves et travaux</a>.
     </p>
 </div>
-{% if vue and (vue.arbres or vue.adresses) %}<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>{% endif %}
-{% if disponible %}<script type="module" src="{{ lien('infoarbo.static', filename='terrain.mjs') }}"></script>{% endif %}
+{% if disponible %}
+<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>
+<script type="module" src="{{ lien('infoarbo.static', filename='terrain.mjs') }}"></script>
+{% endif %}
 {% endblock %}
