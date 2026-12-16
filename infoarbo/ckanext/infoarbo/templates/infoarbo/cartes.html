@@ -1,4 +1,5 @@
 {% extends "infoarbo/page.html" %}
+{% from "infoarbo/recherche_carte.html" import recherche_carte %}
 
 {% block styles %}
     {{ super() }}
@@ -17,6 +18,7 @@
 <div class="ia-largeur ia-contenu ia-detail">
     <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour au catalogue</a></p>
     <h1>Cartes des arbres publics</h1>
+    <p><a href="{{ lien('infoarbo.configurer_options') }}">Options</a></p>
     {% if canopee_disponible %}
     <nav class="ia-raccourcis" aria-label="Choisir une carte">
         <a href="#arbres-par-rue">Arbres par rue</a>
@@ -25,10 +27,11 @@
     {% endif %}
 
     <section class="ia-carte-section" id="arbres-par-rue" aria-labelledby="titre-carte-arbres"
-             data-carte-arbres="{{ lien('infoarbo.telecharger', nom='carte-arbres.json') }}">
+             data-carte-arbres="{{ lien('infoarbo.telecharger', nom='carte-arbres.json') }}" data-arrondissement-prefere="{{ arrondissement_prefere }}">
         <h2 id="titre-carte-arbres">Arbres par rue</h2>
         <p class="ia-carte-statut" role="status">Chargement de la carte…</p>
         <div class="ia-carte-interface" hidden>
+            {{ recherche_carte('carte-arbres', lien, options.periode, recherche_disponible) }}
             <div class="ia-carte-controles">
                 <label>Arrondissement <select data-arrond><option value="">Tous</option></select></label>
                 <label>Essence <select data-essence><option value="">Toutes</option></select></label>

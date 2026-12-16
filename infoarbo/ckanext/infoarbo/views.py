@@ -1,4 +1,5 @@
 import csv
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -8,7 +9,7 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, request,
 from .apercu import lire_apercu
 from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
 from .diversite import preparer_graphiques
-from . import DHP_DISPLAY_LIMIT, terrain
+from . import DHP_DISPLAY_LIMIT, camionnage, preferences, terrain
 
 
 FICHIERS_DIVERSITE = ("diversite-par-arrondissement.csv", "composition-taxonomique.csv")
@@ -23,6 +24,15 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         if entree is None:
             abort(404)
         return entree
+
+    def arrondissements_officiels():
+        donnees = dossiers().get("donnees")
+        return noms_arrondissements(Path(donnees) / "liste-arrondissements.csv") if donnees else {}
+
+    def options_terrain(arrondissements=None):
+        if arrondissements is None:
+            arrondissements = arrondissements_officiels()
+        return preferences.lire(request.cookies.get(preferences.COOKIE, ""), arrondissements)
 
     def servir(fichier, chemin, *, telecharger):
         try:
@@ -62,7 +72,15 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         ressources = catalogue(dossiers())
         try:
             synthese, composition = (ressources[nom][1] for nom in FICHIERS_DIVERSITE)
-            graphiques = preparer_graphiques(synthese, composition, request.args.get("arrondissement"),
+            noms = arrondissements_officiels()
+            prefere = noms.get(options_terrain(noms)["arrondissement"], "")
+            arrondissement = request.args.get("arrondissement")
+            if arrondissement is None and prefere:
+                with synthese.open(encoding="utf-8-sig", newline="") as fichier:
+                    cle = terrain.cle_arrondissement(prefere)
+                    arrondissement = next((ligne["arrondissement"] for ligne in csv.DictReader(fichier)
+                                           if terrain.cle_arrondissement(ligne["arrondissement"]) == cle), None)
+            graphiques = preparer_graphiques(synthese, composition, arrondissement,
                                             request.args.get("mesure"))
         except (OSError, UnicodeError, csv.Error, KeyError, ValueError):
             abort(404)
@@ -74,13 +92,99 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         ressources = catalogue(dossiers())
         if "carte-arbres.json" not in ressources:
             abort(404)
+        noms = arrondissements_officiels()
+        options = options_terrain(noms)
         return rendu("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
-                     canopee_disponible="carte-canopee.json" in ressources)
+                     canopee_disponible="carte-canopee.json" in ressources, options=options,
+                     recherche_disponible=index_terrain(dossiers()) is not None,
+                     arrondissement_prefere=noms.get(options["arrondissement"], ""))
 
     def index_terrain(chemins):
         resultats = chemins.get("resultats")
         index = Path(resultats) / terrain.INDEX_TERRAIN if resultats else None
         return index if index is not None and index.is_file() else None
+
+    @routes.route("/options", methods=["GET", "POST"])
+    def configurer_options():
+        noms = arrondissements_officiels()
+        options = options_terrain(noms)
+        erreur = ""
+        if request.method == "POST":
+            depart = request.form.get("depart", "").strip()
+            periode = request.form.get("periode", type=int)
+            arrondissement = request.form.get("arrondissement", "")
+            options = {"depart": depart, "periode": periode, "arrondissement": arrondissement}
+            if not depart or len(depart) > 150 or (depart != terrain.DEPART and
+                    not terrain.origine_routiere(index_terrain(dossiers()), depart)):
+                erreur = "Indique une adresse civique de départ qui correspond à une seule adresse municipale."
+            elif periode is None or not 1 <= periode <= preferences.PERIODE_MAX:
+                erreur = f"Choisis une période entre 1 et {preferences.PERIODE_MAX} secondes."
+            elif arrondissement and arrondissement not in noms:
+                erreur = "Choisis un arrondissement dans la liste."
+            else:
+                reponse = redirect(lien("infoarbo.configurer_options", enregistrees=1), code=303)
+                reponse.set_cookie(preferences.COOKIE, json.dumps(options), max_age=365 * 24 * 3600,
+                                   httponly=True, samesite="Lax", secure=request.is_secure)
+                return reponse
+        return rendu("infoarbo/options.html", cadre=cadre, lien=lien, titre="Options", options=options,
+                     erreur=erreur, enregistrees=request.args.get("enregistrees") == "1",
+                     arrondissements=noms, periode_max=preferences.PERIODE_MAX)
+
+    @routes.get("/cartes/reperes")
+    def reperes_carte():
+        index = index_terrain(dossiers())
+        recherche = request.args.get("q", "").strip()[:150]
+        try:
+            return jsonify(terrain.reperes_carte(index, recherche) if index and recherche else [])
+        except sqlite3.Error:
+            abort(503)
+
+    def zones_camionnage(chemins):
+        donnees = chemins.get("donnees")
+        return camionnage.charger_zones(Path(donnees) / camionnage.FICHIER_ZONES if donnees else None)
+
+    @routes.get("/transit")
+    def mode_transit():
+        noms = arrondissements_officiels()
+        return rendu("infoarbo/transit.html", cadre=cadre, lien=lien, titre="Mode transit", arrondissements=noms,
+                     options=options_terrain(noms), disponible=index_terrain(dossiers()) is not None)
+
+    @routes.get("/transit/zones")
+    def couche_camionnage():
+        return jsonify(camionnage.geojson(zones_camionnage(dossiers())))
+
+    def lire_position():
+        position = request.get_json(silent=True)
+        if not isinstance(position, dict):
+            abort(400)
+        lat, lon = position.get("latitude"), position.get("longitude")
+        if (type(lat) not in (int, float) or type(lon) not in (int, float)
+                or not (-90 <= lat <= 90 and -180 <= lon <= 180)):
+            abort(400)
+        return position, (lat, lon)
+
+    @routes.post("/transit/position")
+    def position_transit():
+        parametres, point = lire_position()
+        chemins = dossiers()
+        index = index_terrain(chemins)
+        if not index:
+            abort(503)
+        if not terrain.coordonnees(*point):
+            return jsonify(arbres=[], camionnage={"statut": "hors_zone"})
+        arrondissement = arrondissements_officiels().get(str(parametres.get("arrondissement", "")), "")
+        try:
+            with terrain.ouvrir_index(index) as base:
+                empreinte = base.execute("SELECT empreinte FROM metadonnees").fetchone()["empreinte"]
+                arbres = [{"position": (arbre["latitude"], arbre["longitude"]), "voisin": True,
+                           "libelle": f"Emplacement nº {arbre['numero']}" if arbre["numero"] else "Arbre recensé",
+                           "etiquette": terrain.etiquette_arbre(arbre),
+                           "url": lien("infoarbo.mode_terrain", selection=f"{empreinte}:{arbre['id']}") + "#destination"}
+                          for arbre in terrain.arbres_autour(base, point, arrondissement)]
+                indication = camionnage.indication(base, zones_camionnage(chemins), point, parametres.get("zone"))
+        except sqlite3.Error:
+            abort(503)
+        return jsonify(arbres=arbres, camionnage=indication)
 
     @routes.get("/terrain/suggestions")
     def suggestions_terrain():
@@ -93,18 +197,12 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
 
     @routes.post("/terrain/position")
     def position_terrain():
-        position = request.get_json(silent=True)
-        if not isinstance(position, dict):
-            abort(400)
-        lat, lon = position.get("latitude"), position.get("longitude")
-        if (type(lat) not in (int, float) or type(lon) not in (int, float)
-                or not (-90 <= lat <= 90 and -180 <= lon <= 180)):
-            abort(400)
+        _, point = lire_position()
         index = index_terrain(dossiers())
         if index is None:
             abort(503)
         try:
-            reference = terrain.reference_position(index, (lat, lon))
+            reference = terrain.reference_position(index, point)
         except sqlite3.Error:
             abort(503)
         url = lien("infoarbo.mode_terrain", **reference) + "#destination" if reference else None
@@ -131,17 +229,23 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             return redirect(terrain.lien_entraves(lieu))
 
         point = lieu["coordonnees"] if lieu else None
+        depart = options_terrain()["depart"]
         distance = None
         if point and fragment != "resultats":
             service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
             try:
-                distance = terrain.distance_routiere(service, point)
-            except (OSError, ValueError, KeyError, TypeError, IndexError):
+                if depart == terrain.DEPART:
+                    distance = terrain.distance_routiere(service, point)
+                else:
+                    origine = terrain.origine_routiere(index, depart)
+                    if origine:
+                        distance = terrain.distance_routiere(service, point, origine)
+            except (OSError, ValueError, KeyError, TypeError, IndexError, sqlite3.Error):
                 pass
         if fragment == "trajet":
-            return rendu("infoarbo/terrain_trajet.html", vue=vue, depart=terrain.DEPART, distance=distance)
+            return rendu("infoarbo/terrain_trajet.html", vue=vue, depart=depart, distance=distance)
 
-        liens = terrain.liens_navigation(lieu)
+        liens = terrain.liens_navigation(lieu, depart)
         donnees = chemins.get("donnees")
         travaux = None
         if point and donnees:
@@ -163,7 +267,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         return rendu(f"infoarbo/{gabarit}", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, disponible=disponible, vue=vue, liens=liens,
                      points_carte=points_carte, reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
-                     travaux=travaux, depart=terrain.DEPART, distance=distance, trajet_en_cours=fragment == "resultats",
+                     travaux=travaux, depart=depart, distance=distance, trajet_en_cours=fragment == "resultats",
                      rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")

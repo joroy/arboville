@@ -1,9 +1,13 @@
 import csv
 from datetime import datetime, timezone
 from io import BytesIO
+import json
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from pyproj import Transformer
+from shapely import transform
+from shapely.geometry import Point, box, mapping
 
 from ckanext.infoarbo import terrain
 from ckanext.infoarbo.local import creer_app
@@ -218,6 +222,60 @@ def test_position_terrain_sans_repere_ou_invalide(portail_terrain, position, sta
     assert reponse.status_code == statut
     if statut == 200:
         assert reponse.json == {"url": None, "rayon": 300}
+
+
+@pytest.mark.parametrize(("q", "nombre", "premier"), (
+    ("#42", 2, [45.459, -73.57]),
+    ("12 rue de l'Église", 1, [45.45905, -73.57002]),
+    ("999999", 0, None),
+))
+def test_centrer_carte_par_adresse_ou_emplacement(portail_terrain, q, nombre, premier):
+    client, _ = portail_terrain
+    reperes = client.get("/infoarbo/cartes/reperes", query_string={"q": q}).json
+    assert len(reperes) == nombre
+    if reperes:
+        assert reperes[0]["position"] == premier
+
+
+@pytest.mark.parametrize("reference", (4326, 2950))
+def test_camionnage_verifie_le_polygone_et_suggere_une_adresse_interieure(portail_terrain, reference):
+    client, index = portail_terrain
+    secteur = box(-73.571, 45.458, -73.569, 45.460)
+    projection = Transformer.from_crs(4326, reference, always_xy=True).transform
+    fichier = index.parent.parent / "camion_zones.geojson"
+    fichier.write_text(json.dumps({"type": "FeatureCollection",
+                                  "crs": {"type": "name", "properties": {"name": f"EPSG:{reference}"}},
+                                  "features": [{"type": "Feature", "geometry": mapping(transform(secteur, projection, interleaved=False))}]}))
+    zone, = client.get("/infoarbo/transit/zones").json["features"]
+    assert zone["id"] == 1
+    position = {"latitude": 45.459, "longitude": -73.57}
+    resultat = client.post("/infoarbo/transit/position", json=position).json
+    assert resultat["camionnage"]["statut"] == "interdit"
+    latitude, longitude = resultat["camionnage"]["adresse"]["position"]
+    assert secteur.contains(Point(longitude, latitude))
+    assert resultat["arbres"][0]["etiquette"].endswith("(32 cm)")
+    assert client.post("/infoarbo/transit/position", json={**position, "zone": 1}).json["camionnage"] == {
+        "statut": "interdit", "zone": 1,
+    }
+    assert client.post("/infoarbo/transit/position", json={**position, "longitude": -73.60}).json["camionnage"] == {
+        "statut": "hors_zone",
+    }
+    fichier.write_text("source indisponible")
+    assert client.post("/infoarbo/transit/position", json=position).json["camionnage"] == {"statut": "indisponible"}
+
+
+def test_options_appliquent_l_adresse_de_depart_au_calcul(portail_terrain, monkeypatch):
+    client, index = portail_terrain
+    (index.parent.parent / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nVerdun,VER\n")
+    appels = []
+    monkeypatch.setattr(terrain, "distance_routiere", lambda service, cible, origine: appels.append((origine, cible)) or "2")
+    reponse = client.post("/infoarbo/options", data={"depart": "12 rue de l'Église", "periode": "7", "arrondissement": "VER"})
+    assert reponse.status_code == 303
+    html = client.get("/infoarbo/terrain?q=75").text
+    assert appels == [((45.45905, -73.57002), (45.4592, -73.57))]
+    assert "origin=12+rue+de+l%27%C3%89glise" in html
+    transit = client.get("/infoarbo/transit").text
+    assert 'data-periode="7"' in transit and '<option value="VER" selected>' in transit
 
 
 @pytest.mark.parametrize(("publie", "message"), (

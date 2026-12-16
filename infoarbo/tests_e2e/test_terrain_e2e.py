@@ -1,6 +1,7 @@
 from base64 import b64decode
 import csv
 import hashlib
+import json
 from pathlib import Path
 import subprocess
 from threading import Thread
@@ -64,6 +65,12 @@ def base_url(tmp_path_factory):
         "42,42,X,avenue,du,Parc,45.49,-73.60\n",
         encoding="utf-8",
     )
+    (donnees / "camion_zones.geojson").write_text(json.dumps({
+        "type": "FeatureCollection", "features": [{"type": "Feature", "geometry": {
+            "type": "Polygon", "coordinates": [[[-73.571, 45.458], [-73.569, 45.458],
+                                                 [-73.569, 45.460], [-73.571, 45.460], [-73.571, 45.458]]],
+        }}],
+    }), encoding="utf-8")
     entrave = {"id": "demande-test", "latitude": 45.4593, "longitude": -73.57003,
                "occupancy_name": "Rue de l’Église", "reason_category": "Excavation",
                "permit_permit_id": "OCC-2612BO08486405", "duration_start_date": "2020-01-01T00:00:00Z",
@@ -313,6 +320,68 @@ def test_position_refusee_laisse_la_recherche_manuelle_disponible(page):
     page.get_by_role("combobox").fill("42")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
+
+
+def test_transit_suit_le_gps_et_accepte_une_destination(page):
+    page.set_viewport_size({"width": 390, "height": 860})
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation({"latitude": 45.4593, "longitude": -73.57002})
+    page.goto("/infoarbo/terrain")
+    page.get_by_role("link", name="Options").click()
+    periode = page.get_by_label("Période de mise à jour GPS (secondes)")
+    expect(periode).to_have_value("10")
+    periode.fill("1")
+    page.get_by_label("Arrondissement préféré").select_option("VER")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page.get_by_role("status")).to_have_text("Options enregistrées.")
+    page.get_by_role("link", name="Mode transit").click()
+    filtre = page.get_by_label("Arrondissement des arbres")
+    expect(filtre).to_have_value("VER")
+    page.get_by_role("button", name="Ma position").click()
+    expect(page.locator("[data-camionnage]")).to_contain_text("Zone interdite au transit des camions")
+    expect(page.locator("[data-adresse-indicative]")).to_be_visible()
+    carte = page.get_by_role("region", name="Carte OpenStreetMap du mode transit")
+    expect(carte.get_by_role("link", name="ACSA (32 cm)")).to_be_visible()
+
+    page.context.set_geolocation({"latitude": 45.44, "longitude": -73.65})
+    expect(page.locator("[data-camionnage]")).to_contain_text("Hors des zones d’interdiction cartographiées")
+    expect(page.locator("[data-adresse-indicative]")).to_be_hidden()
+    expect(carte.get_by_role("link", name="QURU (44 cm)")).to_have_count(0)
+    filtre.select_option("")
+    expect(carte.get_by_role("link", name="QURU (44 cm)")).to_be_visible()
+
+    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l’ég")
+    page.get_by_role("option", name="14 rue de l'Église").click()
+    expect(page.locator("[data-camionnage]")).to_contain_text("Destination · Zone interdite")
+    expect(page.get_by_role("button", name="Ma position")).to_have_attribute("aria-pressed", "false")
+    page.get_by_role("link", name="Mode terrain", exact=True).click()
+    expect(page.get_by_role("heading", name="Mode terrain")).to_be_visible()
+
+
+def test_carte_des_arbres_recentree_et_alignee_au_zoom_maximal(page):
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation({"latitude": 45.459, "longitude": -73.57})
+    page.goto("/infoarbo/cartes")
+    page.get_by_label("Minimum", exact=True).fill("")
+    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("#42")
+    page.get_by_role("option", name="Emplacement nº 42").click()
+    page.get_by_role("button", name="Chêne rouge · nº 42 · Parc du quartier · Lachine").click()
+    carte = page.get_by_role("region", name="OpenStreetMap et localisation des arbres publics")
+    zoom = carte.get_by_role("button", name="Zoom avant")
+    for _ in range(3):
+        zoom.click()
+    expect(zoom).to_have_attribute("aria-disabled", "true")
+    expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
+    points = carte.locator("canvas.ia-osm-points")
+    expect(points).to_be_visible()
+    assert points.evaluate("""canvas => canvas.getContext('2d')
+        .getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data[3] > 0""")
+    with page.expect_request("https://tile.openstreetmap.org/**"):
+        page.get_by_role("button", name="Ma position").click()
+    expect(page.get_by_text("Suivi GPS actif")).to_be_visible()
+    expect(zoom).to_have_attribute("aria-disabled", "true")
+    page.get_by_role("button", name="Arrêter le suivi GPS").click()
+    expect(page.get_by_role("button", name="Ma position")).to_have_attribute("aria-pressed", "false")
 
 
 def test_suggestion_emplacement_au_clavier(page):

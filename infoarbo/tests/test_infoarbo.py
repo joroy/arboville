@@ -198,9 +198,10 @@ class TestInfoArbo:
         assert [path.name for path in destination.iterdir()] == ["canopee-2019.zip"]
         self.command("just", "sync", str(destination), "inconnu.csv", succeeds=False)
 
-    def test_sync_daily_actualise_uniquement_les_entraves_et_leurs_impacts(self):
+    def test_sync_daily_actualise_les_travaux_et_le_camionnage(self):
         travaux = {"entraves-travaux-en-cours.csv": b"permis\n1\n",
-                   "impacts-entraves-travaux-en-cours.csv": b"permis,impact\n1,voie\n"}
+                   "impacts-entraves-travaux-en-cours.csv": b"permis,impact\n1,voie\n",
+                   "camion_zones.geojson": b'{"type":"FeatureCollection","features":[]}'}
         self.substitute_wget(inventory_csv({"DHP": 10}), sources=travaux)
         donnees = self.root / "data"
         releve = donnees / "arbres-publics.csv"
@@ -215,13 +216,13 @@ class TestInfoArbo:
         assert not (donnees / "infoarbo.duckdb").exists()
         assert not (self.root / "result").exists()
 
-    def test_sync_weekly_s_arrete_si_le_releve_est_invalide(self):
+    def test_sync_monthly_s_arrete_si_le_releve_est_invalide(self):
         self.substitute_wget(b"EMP_NO,DHP\n42,30\n")
         releve = self.root / "data" / "arbres-publics.csv"
         contenu = inventory_csv({"DHP": 20})
         releve.write_bytes(contenu)
 
-        self.command("just", "sync-weekly", succeeds=False)
+        self.command("just", "sync-monthly", succeeds=False)
 
         assert (self.root / "telechargements.log").read_text().splitlines() == ["arbres-publics.csv"]
         assert releve.read_bytes() == contenu
@@ -810,7 +811,7 @@ class TestInfoArbo:
         assert pdf.read_bytes() == b"%PDF-1.7"
         assert list(destination.glob(".publication.*")) == []
 
-    def test_sync_weekly_ingere_et_publie_la_derniere_capture_meme_apres_une_relance(self):
+    def test_sync_monthly_ingere_et_publie_la_derniere_capture_meme_apres_une_relance(self):
         self.preparer_publication()
         ancienne_date = "20231201T120000000000000"
         actuelle_date = "20240101T120000000000000"
@@ -841,7 +842,7 @@ class TestInfoArbo:
         self.substitute_wget(contenu, sources={**referentiels, "entraves-travaux-en-cours.csv": b"permis\n"})
         self.database = donnees / "infoarbo.duckdb"
         destination = self.root / "publication locale"
-        commande = ("just", "--set", "PUBLICATION_DIR", str(destination), "sync-weekly")
+        commande = ("just", "--set", "PUBLICATION_DIR", str(destination), "sync-monthly")
 
         self.command(*commande, f"{actuelle_date}Z")
         self.command(*commande, f"{actuelle_date}Z")

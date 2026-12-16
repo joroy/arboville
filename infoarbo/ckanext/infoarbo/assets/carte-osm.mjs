@@ -1,11 +1,12 @@
 const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD").replace(/\p{M}/gu, "");
 const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
+export const ZOOM_MAX = 22;
 
 export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
     const fond = window.L.tileLayer(tuilesOSM, {
         attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
-        maxZoom: 19,
+        maxNativeZoom: 19, maxZoom: ZOOM_MAX,
     });
     let tuilesRecues = false;
     fond.on("tileload", () => {
@@ -75,7 +76,7 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     const L = window.L;
     const conteneur = section.querySelector("[data-carte-osm]");
     const indicationTuiles = section.querySelector("[data-statut-tuiles]");
-    const carte = L.map(conteneur, { minZoom: 9, maxZoom: 19, preferCanvas: true, zoomControl: false,
+    const carte = L.map(conteneur, { minZoom: 9, maxZoom: ZOOM_MAX, preferCanvas: true, zoomControl: false,
                                    scrollWheelZoom: false, zoomAnimation: false });
     const ajuster = ([ouest, sud, est, nord]) => {
         carte.fitBounds([[sud, ouest], [nord, est]], { padding: [24, 24], maxZoom: 17 });
@@ -93,10 +94,12 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     const contexte = calque.getContext("2d");
     let arbres = [];
     let image;
+    let zoomEnCours = false;
 
     function redessiner() {
         cancelAnimationFrame(image);
         image = requestAnimationFrame(() => {
+            if (zoomEnCours) return;
             const taille = carte.getSize();
             const pixels = Math.min(2, window.devicePixelRatio || 1);
             L.DomUtil.setPosition(calque, carte.containerPointToLayerPoint([0, 0]));
@@ -117,9 +120,18 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
                 contexte.arc(x, y, rayon, 0, 2 * Math.PI);
                 contexte.fill();
             }
+            calque.hidden = false;
         });
     }
 
+    carte.on("zoomstart", () => {
+        zoomEnCours = true;
+        calque.hidden = true;
+    });
+    carte.on("zoomend", () => {
+        zoomEnCours = false;
+        redessiner();
+    });
     carte.on("moveend resize", redessiner);
     new ResizeObserver(() => carte.invalidateSize()).observe(conteneur);
     const agrandir = section.querySelector("[data-agrandir-carte]");
@@ -151,8 +163,13 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
         }
     });
 
+    const repere = L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 2, fillColor: "#005eb8", fillOpacity: 1 });
     return {
         ajuster,
+        centrer(position) {
+            repere.setLatLng(position).addTo(carte);
+            carte.setView(position, Math.max(19, carte.getZoom()), { animate: false });
+        },
         afficher(points) {
             arbres = points;
             carte.closePopup();

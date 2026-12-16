@@ -1,0 +1,39 @@
+{% extends "infoarbo/page.html" %}
+{% from "infoarbo/recherche_carte.html" import recherche_carte %}
+
+{% block styles %}
+    {{ super() }}
+    {% if disponible %}<link rel="stylesheet" href="{{ lien('infoarbo.static', filename='leaflet/leaflet.css') }}">{% endif %}
+{% endblock %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail ia-terrain">
+    <nav class="ia-raccourcis" aria-label="Modes InfoArbo">
+        <a href="{{ lien('infoarbo.mode_terrain') }}">Mode terrain</a>
+        <a href="{{ lien('infoarbo.configurer_options') }}">Options</a>
+    </nav>
+    <h1>Mode transit</h1>
+    {% if disponible %}
+    <div data-transit data-position="{{ lien('infoarbo.position_transit') }}" data-zones="{{ lien('infoarbo.couche_camionnage') }}">
+        {{ recherche_carte('transit', lien, options.periode) }}
+        <label for="arrondissement-transit">Arrondissement des arbres
+            <select id="arrondissement-transit" data-transit-arrondissement>
+                <option value="">Tous</option>
+                {% for code, nom in arrondissements | dictsort %}
+                <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <div class="ia-terrain-carte" data-transit-carte role="region" aria-label="Carte OpenStreetMap du mode transit"></div>
+        <p class="ia-terrain-source" data-statut-tuiles hidden>Fond OpenStreetMap indisponible.</p>
+        <p data-camionnage role="status">Choisis une destination ou active le suivi de ta position.</p>
+        <p data-adresse-indicative hidden></p>
+        <p class="ia-terrain-source">Les zones colorées indiquent les interdictions au transit des camions, avec exception pour la livraison locale. La signalisation en vigueur a préséance. <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-camionnage-reglements">Source des zones de camionnage</a></p>
+    </div>
+    <script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>
+    <script type="module" src="{{ lien('infoarbo.static', filename='transit.mjs') }}"></script>
+    {% else %}
+    <p>Le mode transit sera disponible après la prochaine publication du relevé arboricole.</p>
+    {% endif %}
+</div>
+{% endblock %}

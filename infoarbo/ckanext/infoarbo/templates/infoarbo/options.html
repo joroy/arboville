@@ -1,0 +1,27 @@
+{% extends "infoarbo/page.html" %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail ia-terrain">
+    <nav class="ia-raccourcis" aria-label="Modes InfoArbo">
+        <a href="{{ lien('infoarbo.mode_terrain') }}">Mode terrain</a>
+        <a href="{{ lien('infoarbo.mode_transit') }}">Mode transit</a>
+    </nav>
+    <h1>Options</h1>
+    {% if erreur %}<p role="alert">{{ erreur }}</p>{% elif enregistrees %}<p role="status">Options enregistrées.</p>{% endif %}
+    <form method="post" class="ia-options">
+        {% if h is defined and 'csrf_input' in h %}{{ h.csrf_input() }}{% endif %}
+        <label for="options-depart">Adresse de départ en mode terrain</label>
+        <input type="search" id="options-depart" name="depart" value="{{ options.depart }}" maxlength="150" required>
+        <label for="options-periode">Période de mise à jour GPS (secondes)</label>
+        <input type="number" id="options-periode" name="periode" value="{{ options.periode if options.periode is not none else '' }}" min="1" max="{{ periode_max }}" required>
+        <label for="options-arrondissement">Arrondissement préféré</label>
+        <select id="options-arrondissement" name="arrondissement">
+            <option value="">Aucun</option>
+            {% for code, nom in arrondissements | dictsort %}
+            <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
+            {% endfor %}
+        </select>
+        <button class="ia-bouton" type="submit">Enregistrer</button>
+    </form>
+</div>
+{% endblock %}

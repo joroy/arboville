@@ -357,7 +357,54 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
                 "proximite": proximite, "limite": len(arbres) > MAX_RESULTATS}
 
 
-def liens_navigation(lieu):
+def origine_routiere(chemin, adresse):
+    correspondance = ADRESSE_CIVIQUE.fullmatch(adresse)
+    if chemin and correspondance:
+        with ouvrir_index(chemin) as base:
+            adresses = adresses_exactes(base, *correspondance.groups())
+        points = {(lieu["latitude"], lieu["longitude"]) for lieu in adresses}
+        if len(points) == 1:
+            return points.pop()
+    return None
+
+
+def reperes_carte(chemin, recherche):
+    vue = rechercher(chemin, recherche, "")
+    candidats = [*vue["adresses"], *vue["arbres"]]
+    if not vue["adresses"] and vue["lieu"]:
+        candidats = [vue["lieu"]]
+    reperes = []
+    correspondances_adresse = []
+    cle_recherche = normaliser(recherche)
+    for lieu in candidats:
+        position = lieu.get("coordonnees") or coordonnees(lieu["latitude"], lieu["longitude"])
+        if position is None:
+            continue
+        adresse = " ".join(partie for partie in (lieu["civique"], lieu["rue"]) if partie)
+        if "numero" in lieu:
+            nom = lieu["essence"] or lieu["latin"] or "Arbre recensé"
+            libelle = " · ".join(filter(None, (nom, f"nº {lieu['numero']}" if lieu["numero"] else "",
+                                                adresse or lieu["parc"], lieu["arrondissement"])))
+        else:
+            libelle = adresse
+        repere = {"position": position, "libelle": libelle}
+        reperes.append(repere)
+        if "numero" not in lieu and normaliser(libelle) == cle_recherche:
+            correspondances_adresse.append(repere)
+    return correspondances_adresse or reperes
+
+
+def arbres_autour(base, point, arrondissement):
+    voisins = arbres_voisins(base, point)
+    filtre = cle_arrondissement(arrondissement)
+    return [arbre for arbre in voisins if not filtre or cle_arrondissement(arbre["arrondissement"]) == filtre][:MAX_ARBRES_PROCHES]
+
+
+def cle_arrondissement(nom):
+    return re.sub(r"[\W_]", "", normaliser(nom))
+
+
+def liens_navigation(lieu, depart=DEPART):
     if not lieu:
         return {}
     point = lieu["coordonnees"]
@@ -367,7 +414,7 @@ def liens_navigation(lieu):
     destination = adresse or f"{point[0]:.6f},{point[1]:.6f}"
     cartes = "https://www.google.com/maps/"
     resultat = {"trajet": cartes + "dir/?" + urlencode({
-        "api": 1, "origin": DEPART, "destination": destination, "travelmode": "driving",
+        "api": 1, "origin": depart, "destination": destination, "travelmode": "driving",
     })}
     if point:
         repere = f"{point[0]:.6f},{point[1]:.6f}"
@@ -403,12 +450,16 @@ def points_carte(vue):
             voisin = "distance" in entree
             marqueur = {"position": point, "libelle": libelle, "voisin": voisin, "selectionne": selectionne}
             if voisin:
-                sigle = entree["sigle"].upper()[:4] or "Sigle inconnu"
-                dhp = entree["dhp"].removesuffix(".0").replace(".", ",")
-                marqueur["etiquette"] = f"{sigle} ({dhp + ' cm' if dhp else 'DHP inconnu'})"
+                marqueur["etiquette"] = etiquette_arbre(entree)
                 marqueur["selection"] = f"{vue['empreinte']}:{entree['id']}"
             points.append(marqueur)
     return points
+
+
+def etiquette_arbre(arbre):
+    sigle = arbre["sigle"].upper()[:4] or "Sigle inconnu"
+    dhp = arbre["dhp"].removesuffix(".0").replace(".", ",")
+    return f"{sigle} ({dhp + ' cm' if dhp else 'DHP inconnu'})"
 
 
 def lire_json(url):
@@ -563,13 +614,13 @@ def limiter_osrm_public():
         yield
 
 
-def distance_routiere(service, point):
-    return distance_osrm(service.rstrip("/"), point, int(monotonic() // 900))
+def distance_routiere(service, point, origine=COORDONNEES_DEPART):
+    return distance_osrm(service.rstrip("/"), point, int(monotonic() // 900), origine)
 
 
 @lru_cache(maxsize=256)
-def distance_osrm(service, point, _periode):
-    lat, lon = COORDONNEES_DEPART
+def distance_osrm(service, point, _periode, origine=COORDONNEES_DEPART):
+    lat, lon = origine
     dest_lat, dest_lon = point
     trajet = f"{lon:.6f},{lat:.6f};{dest_lon:.6f},{dest_lat:.6f}"
     with limiter_osrm_public() if service == OSRM_PUBLIC else nullcontext():

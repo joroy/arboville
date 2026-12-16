@@ -90,6 +90,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Pour « Votre position », trouve le point de référence le plus proche dans
   l’index SQLite à 300 m ou moins et privilégie l’adresse en cas d’égalité.
   Garde les coordonnées transmises par le navigateur hors des URL.
+- Pour le mode transit, utilise les polygones officiels des zones de camionnage.
+  Une adresse indicative doit se trouver à l’intérieur de la zone détectée.
+  Distingue une position hors des zones cartographiées des données indisponibles.
 
 ## Commandes de travail
 
@@ -100,10 +103,10 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   et crée `data/` et `result/`. `just all` commence par cette recette.
 - `just sync` télécharge les sources de `urls.txt` dans `data/`. Pour
   télécharger un seul fichier, indique le dossier et le nom du fichier.
-- `just sync-daily` actualise les entraves et leurs impacts pour le mode terrain.
+- `just sync-daily` actualise les entraves, leurs impacts et les zones de camionnage.
   Ajoute les futures sources quotidiennes à `urls.txt` et aux dépendances de
   cette recette.
-- `just sync-weekly` archive le relevé, synchronise les autres sources,
+- `just sync-monthly` archive le relevé, synchronise les autres sources,
   actualise `data/infoarbo.duckdb` et `data/arbres-publics.csv`, puis publie
   le catalogue. Passe le même horodatage UTC pour reprendre le cycle sans
   dupliquer la capture. Le CSV courant et le catalogue utilisent la dernière

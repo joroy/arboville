@@ -11,7 +11,7 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 
 ## Objectifs
-* Constuire et ensemble de séries temporelles de données permettant de suivre l'évolution de la forêt urbaine selon une temporalité à définir. La temporalité initiale sera mensuelle mais pourrait être changé, par exemple à la semaine, dans le futur
+* Construire des séries temporelles mensuelles pour suivre l’évolution de la forêt urbaine.
 * Offrir un ensemble de modalité de visualisation des données permettant de mettre en valeur les métriques de notre choix
 * S'arrimer le plus possible à l'architecture et à l'interface CKAN utilisé par Montréal Données Ouvertes
 * Le projet pourrait être initialement déployé sur une instance tierce qui pourrait éventuellement être intégré dans les systèmes de la ville
@@ -26,7 +26,7 @@ Les données accessibles sur Montréal données ouvertes sont plutôt des snapsh
 
 ### Indicateurs et visualisations
 
-* **Évolution du nombre d’arbres recensés** — Compter les arbres par arrondissement dans le dernier relevé arboricole capturé chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture. La même règle pourra servir pour une vue hebdomadaire.
+* **Évolution du nombre d’arbres recensés** — Compter les arbres par arrondissement dans le dernier relevé arboricole capturé chaque mois, selon le calendrier de Montréal. Afficher la date de capture et laisser une lacune pour les mois sans capture.
 * **Bilan annuel** — Comparer le nombre d’arbres recensés à la dernière capture de chaque année civile et à celle de l’année précédente. Afficher les deux dates et laisser l’écart vide si une année manque.
 * **Joyplot du DHP** — Comparer la distribution des diamètres à hauteur de poitrine par arrondissement pour une capture donnée. Utiliser des classes communes de 5 cm, borne supérieure exclue. Exclure les valeurs manquantes, non positives ou non finies et afficher le nombre de mesures retenues et écartées.
 
@@ -54,9 +54,9 @@ venv/bin/infoarbo site --port 8080
 
 ### Backend
 * `just sync` télécharge les sources listées dans `urls.txt` vers `data/`, dont `arbres-publics.csv`, `canopee-2019.zip` et `liste-arrondissements.csv`. Pour synchroniser seulement le GeoJSON compressé de la canopée, lance `just sync data canopee-2019.zip`. [Source municipale de canopée 2019](https://www.donneesquebec.ca/recherche/dataset/vmtl-canopee/resource/77e44cc1-56b1-4e83-871d-e3990565563f)
-* Chaque jour, lance `just sync-daily`. La recette actualise les entraves et les impacts des travaux en cours. Le mode terrain lit les deux CSV dès la requête suivante.
-* Chaque semaine, lance `just sync-weekly`. La recette archive le relevé arboricole, actualise les adresses, les limites des quartiers, les acronymes des arrondissements et les géométries de canopée, puis importe les captures dans `data/infoarbo.duckdb`. Elle actualise `data/arbres-publics.csv` avec la dernière capture avant de régénérer le catalogue dans `result/publication/`.
-* Pour reprendre le cycle hebdomadaire après un échec, passe l’horodatage UTC de la capture, par exemple `just sync-weekly 20261207T120000000000000Z`. Un horodatage déjà archivé réutilise la même capture. La publication utilise toujours la capture la plus récente.
+* Chaque jour, lance `just sync-daily`. La recette actualise les entraves, les impacts des travaux en cours et `camion_zones.geojson`. Le mode terrain et le mode transit lisent les fichiers synchronisés lors des requêtes suivantes.
+* Chaque mois, lance `just sync-monthly`. La recette archive le relevé arboricole, actualise les adresses, les limites des quartiers, les acronymes des arrondissements et les géométries de canopée, puis importe les captures dans `data/infoarbo.duckdb`. Elle actualise `data/arbres-publics.csv` avec la dernière capture avant de régénérer le catalogue dans `result/publication/`.
+* Pour reprendre le cycle mensuel après un échec, passe l’horodatage UTC de la capture, par exemple `just sync-monthly 20261207T120000000000000Z`. Un horodatage déjà archivé réutilise la même capture. La publication utilise toujours la capture la plus récente.
 * `just snapshot` télécharge seulement `arbres-publics.csv` et vérifie en mémoire qu’il peut être importé dans DuckDB. Le CSV doit contenir au moins une ligne de données et respecter le schéma attendu. La recette archive ensuite le fichier dans `data/snapshots/`.
 * Pour rejouer une capture, utilise le même horodatage UTC à chaque tentative, par exemple `just snapshot 20261207T120000000000000Z` (date, heure et neuf chiffres de fraction de seconde). Si l’archive existe déjà, la recette vérifie son empreinte et son contenu puis renvoie son chemin. La recette utilise `flock` pour éviter les doublons quand deux tentatives se chevauchent. Sans horodatage explicite, chaque exécution crée une nouvelle observation.
 * `just ingest` vérifie le SHA-256 de chaque archive et importe les captures dans `data/infoarbo.duckdb`. Chaque capture et ses données sont enregistrées dans une même transaction. Pour utiliser une autre base, indique son chemin avec `just ingest /chemin/verification.duckdb`.
@@ -95,7 +95,7 @@ Chaque exécution de `just send-siglenom` soumet un courriel au serveur SMTP.
 
 ### Suivi mensuel et annuel
 
-`just sync-weekly` alimente le suivi avec les captures importées dans DuckDB. Pour actualiser seulement la base de suivi, lance `just snapshot`, puis `just ingest`. Si plusieurs captures sont importées dans le même mois civil de Montréal, la série retient la dernière. La date de capture reste disponible en UTC dans les exports.
+`just sync-monthly` alimente le suivi avec les captures importées dans DuckDB. Pour actualiser seulement la base de suivi, lance `just snapshot`, puis `just ingest`. Si plusieurs captures sont importées dans le même mois civil de Montréal, la série retient la dernière. La date de capture reste disponible en UTC dans les exports.
 
 ```sh
 just sync data liste-arrondissements.csv  # Télécharge le référentiel municipal
@@ -138,7 +138,7 @@ Depuis `infoarbo/`, prépare les dépendances et les données, puis publie les r
 ```sh
 just deps
 just sync-daily
-just sync-weekly
+just sync-monthly
 just site
 ```
 
@@ -158,11 +158,17 @@ Dans **Mode terrain**, cherche un arbre par adresse civique ou numéro d’empla
 
 Le bouton **Votre position** demande l’autorisation du navigateur, puis centre la carte sur l’adresse municipale ou l’arbre recensé le plus proche, à 300 m ou moins. En cas d’égalité, l’adresse est choisie. La recherche utilise l’index local et le lien partageable désigne uniquement le point de référence. Pour utiliser le bouton, ouvre la page en HTTPS ou via `localhost` ou `127.0.0.1`. [Géolocalisation dans le navigateur](https://developer.mozilla.org/fr/docs/Web/API/Geolocation/getCurrentPosition)
 
-La carte OpenStreetMap montre l’adresse de référence et les arbres à proximité. Le choix d’un arbre voisin actualise ses renseignements sur place et conserve le cadrage de la carte. L’adresse de la page permet de partager la sélection ou de la retrouver avec les boutons Précédent et Suivant. La distance routière à l’aller depuis le 6960 avenue Darlington s’affiche automatiquement pour la destination sélectionnée, selon le réseau OpenStreetMap et le service OSRM de FOSSGIS. L’itinéraire Google Maps part de la même adresse et Street View ouvre le panorama le plus proche. Pour utiliser un autre service OSRM qui couvre Montréal, définis `INFOARBO_OSRM_URL` dans l’environnement de Flask ou de CKAN. [Routage OpenStreetMap](https://routing.openstreetmap.de/about.html) · [API OSRM](https://project-osrm.org/docs/v5.24.0/api/#route-service)
+Dans **Mode transit**, trouve une destination par adresse ou numéro d’emplacement, ou active **Ma position** pour suivre le GPS. La carte montre jusqu’à dix arbres à moins de 50 m, annotés avec leur sigle et leur DHP. Dans **Cartes des arbres publics**, les mêmes commandes recentrent la carte générale. La position est actualisée toutes les 10 secondes par défaut lorsque l’appareil se déplace. Les cartes Leaflet permettent de zoomer jusqu’au niveau 22 en agrandissant les tuiles OpenStreetMap du niveau 19. [Zoom natif des tuiles Leaflet](https://leafletjs.com/reference.html#gridlayer-maxnativezoom)
+
+Le mode transit superpose les polygones montréalais des zones interdites au transit des camions, avec exception pour la livraison locale. Il indique si la position ou la destination se trouve dans un polygone et affiche une adresse municipale tirée au hasard dans cette zone lorsqu’une adresse est disponible. La signalisation en vigueur a préséance. [Zones de camionnage de Montréal](https://donnees.artm.quebec/catalogue/dataset/camionnage-reglements) · [Carte du réseau de camionnage](https://montreal.ca/services/carte-du-reseau-de-camionnage)
+
+La page **Options** permet de choisir l’adresse de départ utilisée pour la distance estimée en mode terrain, la période de mise à jour GPS et un arrondissement préféré. Cet arrondissement est présélectionné dans la carte générale, le mode transit et la vue de diversité. Les options sont enregistrées dans le navigateur.
+
+La carte OpenStreetMap montre l’adresse de référence et les arbres à proximité. Le choix d’un arbre voisin actualise ses renseignements sur place et conserve le cadrage de la carte. L’adresse de la page permet de partager la sélection ou de la retrouver avec les boutons Précédent et Suivant. La distance routière à l’aller depuis l’adresse de départ configurée, le 6960 avenue Darlington par défaut, s’affiche automatiquement pour la destination sélectionnée. Elle utilise le réseau OpenStreetMap et le service OSRM de FOSSGIS. L’itinéraire Google Maps part de la même adresse et Street View ouvre le panorama le plus proche. Pour utiliser un autre service OSRM qui couvre Montréal, définis `INFOARBO_OSRM_URL` dans l’environnement de Flask ou de CKAN. [Routage OpenStreetMap](https://routing.openstreetmap.de/about.html) · [API OSRM](https://project-osrm.org/docs/v5.24.0/api/#route-service)
 
 Dans **Accès au site**, le mode terrain présente les permis d’entrave en cours à 300 m ou moins de la destination connue. Lorsque les impacts sont disponibles, chaque permis indique les tronçons touchés et leurs restrictions de circulation, de stationnement, d’accès piéton ou cyclable et de transport collectif. Chaque permis affiche aussi la fin prévue et son horaire, en regroupant les jours qui ont les mêmes heures. Le numéro du permis ouvre la carte de l’entrave correspondante. [Info entraves et travaux](https://montreal.ca/services/info-entraves-et-travaux)
 
-`just sync-weekly` reconstruit l’index SQLite interne du mode terrain à partir de la dernière capture arboricole et des adresses synchronisées. Pour actualiser uniquement les adresses de l’index, lance `just sync data adresses.csv`, puis `just publier`. `just sync-daily` actualise les travaux affichés dès la requête suivante.
+`just sync-monthly` reconstruit l’index SQLite interne du mode terrain à partir de la dernière capture arboricole et des adresses synchronisées. Pour actualiser uniquement les adresses de l’index, lance `just sync data adresses.csv`, puis `just publier`. `just sync-daily` actualise les travaux affichés dès la requête suivante.
 
 Dans **Explorer la distribution**, règle les DHP minimal et maximal et le lissage gaussien avec les curseurs ou les champs numériques. Les bornes inclusives sont réglables de 0 à 100 cm et couvrent tout cet intervalle par défaut. Elles déterminent les arbres qui contribuent aux courbes, à la moyenne, à la part des DHP d’au moins 60 cm et aux déciles. Le lissage agit sur les courbes à partir des classes de 5 cm. Les déciles D1 à D9 sont calculés sur les diamètres mesurés, avec interpolation entre deux valeurs si nécessaire. Sélectionne un décile sur le graphique ou ouvre le tableau sous le graphique pour lire toutes les valeurs en centimètres. L’indice de canopée reste celui de 2019.
 

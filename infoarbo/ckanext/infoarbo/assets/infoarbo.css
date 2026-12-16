@@ -590,6 +590,10 @@
     pointer-events: none;
 }
 
+.ia-carte-zoom-en-cours :is(.leaflet-overlay-pane, .leaflet-tooltip-pane) {
+    visibility: hidden;
+}
+
 .ia-carte-boutons {
     position: absolute;
     top: 0.65rem;
@@ -838,6 +842,26 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
+}
+
+.ia-options {
+    display: grid;
+    gap: 0.5rem;
+    max-width: 34rem;
+    justify-items: start;
+}
+
+.ia-options :is(input, select) {
+    width: 100%;
+    margin-bottom: 0.5rem;
+}
+
+.ia-repere-carte {
+    margin-bottom: 0.75rem;
+}
+
+.ia-repere-carte [data-statut-repere]:empty {
+    margin: 0;
 }
 
 .ia .ia-terrain-suggestions {

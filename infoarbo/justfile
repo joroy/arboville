@@ -81,12 +81,12 @@ sync destination=DATA_DIR fichier="":
         echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"; \
     fi
 
-# Actualise les entraves et leurs impacts pour le mode terrain.
-sync-daily: (sync DATA_DIR "entraves-travaux-en-cours.csv") (sync DATA_DIR "impacts-entraves-travaux-en-cours.csv")
+# Actualise les entraves, leurs impacts et les zones de camionnage.
+sync-daily: (sync DATA_DIR "entraves-travaux-en-cours.csv") (sync DATA_DIR "impacts-entraves-travaux-en-cours.csv") (sync DATA_DIR "camion_zones.geojson")
 
 # Archive le relevé, actualise les référentiels et republie le catalogue.
 [positional-arguments]
-sync-weekly capture_utc="":
+sync-monthly capture_utc="":
     #!/usr/bin/env bash
     set -euo pipefail
     donnees="{{DATA_DIR}}"

@@ -1,4 +1,5 @@
 import { creerCarteOpenStreetMap, preparerFiltreArbres } from "./carte-osm.mjs";
+import { activerReperes } from "./recherche-terrain.mjs";
 
 const nombre = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat("fr-CA", { dateStyle: "medium", timeZone: "America/Toronto" });
@@ -72,7 +73,7 @@ function vueCarte(section, limites, dessiner) {
     }
 
     function agrandir(facteur) {
-        zoom = Math.max(0.6, Math.min(35, zoom * facteur));
+        zoom = Math.max(0.6, Math.min(120, zoom * facteur));
         rafraichir();
     }
 
@@ -168,6 +169,11 @@ function completerCarteArbres(section, donnees, quartiers) {
     const filtrer = preparerFiltreArbres(donnees);
     section.querySelector(".ia-carte-interface").hidden = false;
     const vue = creerCarteOpenStreetMap(section, donnees, quartiers, limites);
+    activerReperes(section.querySelector("[data-repere-carte]"), ({ position }) => vue.centrer(position));
+    const cle = (nom) => nom.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
+    const prefere = cle(section.dataset.arrondissementPrefere || "");
+    const indicePrefere = arrondissements.findIndex((nom) => cle(nom) === prefere);
+    if (prefere && indicePrefere >= 0) arrond.value = String(indicePrefere);
     const seuils = [dhpMin, dhpMax, anneeMin, anneeMax];
 
     function actualiser(recentrer) {
@@ -211,7 +217,7 @@ function completerCarteArbres(section, donnees, quartiers) {
         actualiser(true);
     });
     cadrer.addEventListener("click", () => vue.ajuster(cadrage(retenus)));
-    actualiser(false);
+    actualiser(arrond.value !== "");
 }
 
 function completerCarteCanopee(section, quartiers) {
