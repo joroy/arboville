@@ -1,0 +1,10 @@
+{% macro boutons_carte(identifiant, cadrer_resultats=false) -%}
+<div class="ia-carte-boutons">
+    <button type="button" data-agrandir-carte aria-controls="{{ identifiant }}" aria-expanded="false">Agrandir la carte</button>
+    {% if cadrer_resultats %}<button type="button" data-recentrer-resultats>Cadrer les résultats</button>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro afficher_arbres(identifiant) -%}
+<label><input data-afficher-arbres type="checkbox" aria-controls="{{ identifiant }}" checked> Afficher les arbres</label>
+{%- endmacro %}

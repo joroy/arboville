@@ -67,9 +67,9 @@
         </section>
         {% endfor %}
     </div>
-    <footer class="ia-pied">
-        <p>Source des données municipales · <a href="https://donnees.montreal.ca/dataset/arbres">Ville de Montréal, arbres publics</a></p>
-        <a href="{{ lien('infoarbo.inventaire') }}">Catalogue en JSON</a>
-    </footer>
 </div>
+{% endblock %}
+
+{% block liens_pied %}
+<a href="{{ lien('infoarbo.inventaire') }}">Catalogue en JSON</a>
 {% endblock %}

@@ -40,7 +40,7 @@ function vueCarte(section, limites, dessiner) {
     let bornes = limites;
     let zoom = 1;
     let dx = 0, dy = 0;
-    let saisie;
+    const contacts = new Map();
     let prochaineImage;
 
     function rafraichir() {
@@ -72,27 +72,53 @@ function vueCarte(section, limites, dessiner) {
         rafraichir();
     }
 
-    function agrandir(facteur) {
-        zoom = Math.max(0.6, Math.min(120, zoom * facteur));
+    function agrandir(facteur, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+        const nouveauZoom = Math.max(0.6, Math.min(120, zoom * facteur));
+        const rapport = nouveauZoom / zoom;
+        dx = dx * rapport + (x - canvas.clientWidth / 2) * (1 - rapport);
+        dy = dy * rapport + (y - canvas.clientHeight / 2) * (1 - rapport);
+        zoom = nouveauZoom;
         rafraichir();
+    }
+
+    function positionPointeur(event) {
+        const cadre = canvas.getBoundingClientRect();
+        return [event.clientX - cadre.left, event.clientY - cadre.top];
     }
 
     section.querySelectorAll("[data-zoom]").forEach((bouton) => {
         bouton.addEventListener("click", () => agrandir(Number(bouton.dataset.zoom)));
     });
     section.querySelector("[data-recentrer]").addEventListener("click", () => ajuster(limites));
+    canvas.addEventListener("wheel", (event) => {
+        event.preventDefault();
+        const unite = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+        agrandir(Math.exp(-event.deltaY * unite / 300), ...positionPointeur(event));
+    }, { passive: false });
     canvas.addEventListener("pointerdown", (event) => {
-        saisie = [event.clientX - dx, event.clientY - dy];
+        if (event.button !== 0 || contacts.size >= 2) return;
+        contacts.set(event.pointerId, positionPointeur(event));
         canvas.focus({ preventScroll: true });
         canvas.setPointerCapture(event.pointerId);
     });
     canvas.addEventListener("pointermove", (event) => {
-        if (!saisie) return;
-        dx = event.clientX - saisie[0];
-        dy = event.clientY - saisie[1];
-        rafraichir();
+        const avant = contacts.get(event.pointerId);
+        if (!avant) return;
+        const [x, y] = positionPointeur(event);
+        if (contacts.size === 2) {
+            const [, [autreX, autreY]] = [...contacts].find(([id]) => id !== event.pointerId);
+            const ecart = Math.hypot(avant[0] - autreX, avant[1] - autreY);
+            dx += (x - avant[0]) / 2;
+            dy += (y - avant[1]) / 2;
+            agrandir(Math.hypot(x - autreX, y - autreY) / Math.max(1, ecart), (x + autreX) / 2, (y + autreY) / 2);
+        } else {
+            dx += x - avant[0];
+            dy += y - avant[1];
+            rafraichir();
+        }
+        contacts.set(event.pointerId, [x, y]);
     });
-    canvas.addEventListener("lostpointercapture", () => { saisie = undefined; });
+    canvas.addEventListener("lostpointercapture", (event) => contacts.delete(event.pointerId));
     canvas.addEventListener("keydown", (event) => {
         const pas = { ArrowLeft: [-45, 0], ArrowRight: [45, 0], ArrowUp: [0, -45], ArrowDown: [0, 45] }[event.key];
         if (!pas) return;
@@ -165,16 +191,23 @@ function completerCarteArbres(section, donnees, quartiers) {
         .forEach(([code, nom, i]) => option(essence, i, nom ? `${nom} (${code})` : code));
 
     let retenus = [];
+    let nombreRues = 0;
     const limites = cadrage(points);
     const filtrer = preparerFiltreArbres(donnees);
     section.querySelector(".ia-carte-interface").hidden = false;
     const vue = creerCarteOpenStreetMap(section, donnees, quartiers, limites);
-    activerReperes(section.querySelector("[data-repere-carte]"), ({ position }) => vue.centrer(position));
+    activerReperes(section.querySelector("[data-repere-carte]"), ({ position, arbre }) => vue.centrer(position, arbre));
     const cle = (nom) => nom.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
     const prefere = cle(section.dataset.arrondissementPrefere || "");
     const indicePrefere = arrondissements.findIndex((nom) => cle(nom) === prefere);
     if (prefere && indicePrefere >= 0) arrond.value = String(indicePrefere);
     const seuils = [dhpMin, dhpMax, anneeMin, anneeMax];
+
+    function actualiserVisibilite() {
+        vue.afficher(retenus, afficher.checked);
+        const action = afficher.checked ? "arbres affichés" : "arbres correspondent aux filtres · couche masquée";
+        statut.textContent = `${dateCapture}${nombre.format(retenus.length)} ${action}${nombreRues > 20 ? " · 20 premières rues au tableau" : ""}`;
+    }
 
     function actualiser(recentrer) {
         const [minimum, maximum, anneeDebut, anneeFin] = seuils.map(valeurNumerique);
@@ -188,7 +221,6 @@ function completerCarteArbres(section, donnees, quartiers) {
         retenus = filtrer({ arrondissement: valeurNumerique(arrond), essence: valeurNumerique(essence),
             lieu: lieu.value, dhpMin: minimum, dhpMax: maximum, anneeMin: anneeDebut, anneeMax: anneeFin,
             remarquable: remarquable.value });
-        vue.afficher(afficher.checked ? retenus : []);
         cadrer.disabled = retenus.length === 0;
         const parRue = new Map();
         for (const point of retenus) {
@@ -204,13 +236,14 @@ function completerCarteArbres(section, donnees, quartiers) {
             const [, , a, r] = groupe[0];
             ajouterLigne(tableau, rues[r], [groupe.length], () => vue.ajuster(cadrage(groupe)), arrondissements[a]);
         }
-        const action = afficher.checked ? "arbres affichés" : "arbres correspondent aux filtres · couche masquée";
-        statut.textContent = `${dateCapture}${nombre.format(retenus.length)} ${action}${lignes.length > 20 ? " · 20 premières rues au tableau" : ""}`;
+        nombreRues = lignes.length;
+        actualiserVisibilite();
         if (recentrer && retenus.length) vue.ajuster(cadrage(retenus));
     }
 
     arrond.addEventListener("change", () => actualiser(true));
-    [lieu, essence, remarquable, afficher, ...seuils].forEach((champ) => champ.addEventListener("input", () => actualiser(false)));
+    [lieu, essence, remarquable, ...seuils].forEach((champ) => champ.addEventListener("input", () => actualiser(false)));
+    afficher.addEventListener("change", actualiserVisibilite);
     section.querySelector("[data-effacer-filtres]").addEventListener("click", () => {
         [arrond, essence, lieu, remarquable, ...seuils].forEach((champ) => { champ.value = ""; });
         afficher.checked = true;

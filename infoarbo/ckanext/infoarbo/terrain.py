@@ -41,7 +41,7 @@ COORDONNEES_DEPART = (45.510334, -73.632465)
 OSRM_PUBLIC = "https://routing.openstreetmap.de/routed-car"
 SITE_ENTRAVES = "https://montreal.ca/entraves-travaux"
 RAYON_ARBRES = 50
-MAX_ARBRES_PROCHES = 10
+ARBRES_PROCHES_PAR_DEFAUT = 10
 RAYON_POSITION = 300
 RAYON_ENTRAVES = 300
 MAX_RESULTATS = 24
@@ -75,9 +75,13 @@ def cle_civique(texte):
     return texte.strip().lstrip("0").casefold()
 
 
-def cle_rue(texte):
+def cle_rue_complete(texte):
     nettoye = " ".join(re.findall(r"[a-z0-9]+", normaliser(texte)))
-    nettoye = VILLE.sub("", nettoye)
+    return VILLE.sub("", nettoye)
+
+
+def cle_rue(texte):
+    nettoye = cle_rue_complete(texte)
     nettoye = PARTICULE.sub("", GENERIQUE.sub("", nettoye))
     nom, _, fin = nettoye.rpartition(" ")
     return f"{nom} {ORIENTATIONS[fin]}" if nom and fin in ORIENTATIONS else nettoye
@@ -188,7 +192,7 @@ def suggerer_emplacements(base, prefixe):
     return [{"valeur": ligne["numero"], "libelle": f"Emplacement nº {ligne['numero']}"} for ligne in lignes]
 
 
-def suggerer_adresses(base, numero, rue, limite):
+def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False):
     filtre_rue = "cle_rue >= :rue AND cle_rue < :fin_rue" if rue else "cle_rue <> ''"
     filtre_civique = "cle_debut >= :numero AND cle_debut < :fin_numero"
     civique = "cle_debut"
@@ -205,7 +209,8 @@ def suggerer_adresses(base, numero, rue, limite):
             UNION ALL
             SELECT DISTINCT arbre.cle_civique, arbre.rue, 1
             FROM arbres AS arbre
-            WHERE {filtre_rue} AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
+            WHERE NOT :officielles_seulement AND {filtre_rue}
+                AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
                 AND NOT EXISTS (
                     SELECT 1 FROM officielles
                     WHERE officielles.numero = arbre.cle_civique AND officielles.cle_rue = arbre.cle_rue
@@ -214,14 +219,20 @@ def suggerer_adresses(base, numero, rue, limite):
         SELECT numero || ' ' || rue AS adresse FROM propositions
         ORDER BY numero <> :numero, source, length(numero), numero, rue LIMIT :limite
     """, {"rue": rue, "fin_rue": rue + "\uffff", "numero": numero, "fin_numero": numero + "\uffff",
-          "rang": rang_civique(numero) if numero.isdecimal() else None, "limite": limite}).fetchall()
+          "rang": rang_civique(numero) if numero.isdecimal() else None, "limite": limite,
+          "officielles_seulement": officielles_seulement}).fetchall()
     return [{"valeur": ligne["adresse"], "libelle": ligne["adresse"]} for ligne in lignes]
 
 
-def suggerer(chemin, recherche):
+def suggerer(chemin, recherche, *, officielles_seulement=False):
     emplacement = NUMERO_EMPLACEMENT.fullmatch(recherche)
     if emplacement and len(emplacement[1]) >= 2:
         numero = str(int(emplacement[1]))
+        if officielles_seulement:
+            if recherche.startswith("#") or len(numero) > 7:
+                return []
+            with ouvrir_index(chemin) as base:
+                return suggerer_adresses(base, numero, "", MAX_SUGGESTIONS, officielles_seulement=True)
         with ouvrir_index(chemin) as base:
             emplacements = suggerer_emplacements(base, numero)
             if recherche.startswith("#") or len(numero) > 7:
@@ -237,7 +248,7 @@ def suggerer(chemin, recherche):
     if not numero or len(rue) < 2:
         return []
     with ouvrir_index(chemin) as base:
-        return suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS)
+        return suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS, officielles_seulement=officielles_seulement)
 
 
 def facteur_longitude(latitude):
@@ -295,7 +306,7 @@ def arbres_voisins(base, point):
     return [{**arbre, "distance": int(distance)} for distance, arbre in voisins]
 
 
-def rechercher(chemin, recherche, selection, adresse_id=None):
+def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT):
     with ouvrir_index(chemin) as base:
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
@@ -348,7 +359,7 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
                     lieu["coordonnees_adresse"] = True
             lieu["coordonnees"] = point
 
-        proximite = {"adresse": adresse_reference, "arbres": voisins[:MAX_ARBRES_PROCHES]} if voisins else None
+        proximite = {"adresse": adresse_reference, "arbres": voisins[:nombre_arbres]} if voisins else None
 
         return {"capture": meta["capture"], "empreinte": meta["empreinte"],
                 "adresse_voisine": adresse_reference["id"] if adresse_reference else None,
@@ -360,19 +371,27 @@ def rechercher(chemin, recherche, selection, adresse_id=None):
 def origine_routiere(chemin, adresse):
     correspondance = ADRESSE_CIVIQUE.fullmatch(adresse)
     if chemin and correspondance:
+        numero, rue = correspondance.groups()
         with ouvrir_index(chemin) as base:
-            adresses = adresses_exactes(base, *correspondance.groups())
-        points = {(lieu["latitude"], lieu["longitude"]) for lieu in adresses}
+            adresses = adresses_exactes(base, numero, rue)
+        cle = cle_rue_complete(rue)
+        correspondances = [lieu for lieu in adresses if cle_rue_complete(lieu["rue"]) == cle]
+        points = {(lieu["latitude"], lieu["longitude"]) for lieu in correspondances or adresses}
         if len(points) == 1:
             return points.pop()
     return None
 
 
-def reperes_carte(chemin, recherche):
-    vue = rechercher(chemin, recherche, "")
+def identifiant_repere(vue, lieu):
+    return f"{vue['empreinte']}:{lieu['id']}" if "numero" in lieu else f"adresse:{lieu['id']}"
+
+
+def reperes_carte(chemin, recherche, selection="", adresse_id=None):
+    vue = rechercher(chemin, recherche, selection, adresse_id)
     candidats = [*vue["adresses"], *vue["arbres"]]
-    if not vue["adresses"] and vue["lieu"]:
-        candidats = [vue["lieu"]]
+    lieu = vue["lieu"]
+    if lieu and (not vue["adresses"] or identifiant_repere(vue, lieu) == selection):
+        candidats = [lieu]
     reperes = []
     correspondances_adresse = []
     cle_recherche = normaliser(recherche)
@@ -381,23 +400,18 @@ def reperes_carte(chemin, recherche):
         if position is None:
             continue
         adresse = " ".join(partie for partie in (lieu["civique"], lieu["rue"]) if partie)
-        if "numero" in lieu:
+        arbre = "numero" in lieu
+        if arbre:
             nom = lieu["essence"] or lieu["latin"] or "Arbre recensé"
             libelle = " · ".join(filter(None, (nom, f"nº {lieu['numero']}" if lieu["numero"] else "",
                                                 adresse or lieu["parc"], lieu["arrondissement"])))
         else:
             libelle = adresse
-        repere = {"position": position, "libelle": libelle}
+        repere = {"id": identifiant_repere(vue, lieu), "position": position, "libelle": libelle, "arbre": arbre}
         reperes.append(repere)
-        if "numero" not in lieu and normaliser(libelle) == cle_recherche:
+        if not arbre and normaliser(libelle) == cle_recherche:
             correspondances_adresse.append(repere)
     return correspondances_adresse or reperes
-
-
-def arbres_autour(base, point, arrondissement):
-    voisins = arbres_voisins(base, point)
-    filtre = cle_arrondissement(arrondissement)
-    return [arbre for arbre in voisins if not filtre or cle_arrondissement(arbre["arrondissement"]) == filtre][:MAX_ARBRES_PROCHES]
 
 
 def cle_arrondissement(nom):
@@ -422,23 +436,29 @@ def liens_navigation(lieu, depart=DEPART):
     return resultat
 
 
-def points_carte(vue):
+def points_carte(vue, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT):
     if not vue:
         return []
     lieu, proximite, arbre = vue["lieu"], vue["proximite"], vue["arbre"]
     id_selection = arbre["id"] if arbre and vue["adresse_voisine"] is not None else None
     if proximite:
-        lieux = [proximite["adresse"], *proximite["arbres"]]
-        if arbre and "distance" not in arbre and not arbre.get("coordonnees_adresse"):
-            lieux.append(arbre)
+        voisins = proximite["arbres"][:nombre_arbres]
+        if (arbre and arbre.get("coordonnees") and not arbre.get("coordonnees_adresse")
+                and all(voisin["id"] != arbre["id"] for voisin in voisins)):
+            voisins = [*voisins[:nombre_arbres - 1], arbre]
+        lieux = [proximite["adresse"], *voisins]
     else:
         lieux = [lieu] if lieu else [*vue["adresses"], *vue["arbres"]]
     points = []
+    arbres_affiches = 0
     for entree in lieux:
         point = entree.get("coordonnees") or coordonnees(entree["latitude"], entree["longitude"])
         if point:
-            selectionne = ("numero" in entree and entree["id"] == id_selection
-                           and not entree.get("coordonnees_adresse"))
+            est_un_arbre = "numero" in entree
+            if est_un_arbre and arbres_affiches >= nombre_arbres:
+                continue
+            arbres_affiches += est_un_arbre
+            selectionne = est_un_arbre and entree["id"] == id_selection and not entree.get("coordonnees_adresse")
             adresse = " ".join(partie for partie in (entree["civique"], entree["rue"]) if partie)
             libelle = adresse or entree.get("parc")
             if selectionne:
@@ -448,7 +468,8 @@ def points_carte(vue):
             if entree.get("numero"):
                 libelle += f" · nº {entree['numero']}"
             voisin = "distance" in entree
-            marqueur = {"position": point, "libelle": libelle, "voisin": voisin, "selectionne": selectionne}
+            marqueur = {"position": point, "libelle": libelle, "arbre": est_un_arbre,
+                        "voisin": voisin, "selectionne": selectionne}
             if voisin:
                 marqueur["etiquette"] = etiquette_arbre(entree)
                 marqueur["selection"] = f"{vue['empreinte']}:{entree['id']}"

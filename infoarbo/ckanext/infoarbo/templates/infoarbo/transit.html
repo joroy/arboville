@@ -1,5 +1,6 @@
 {% extends "infoarbo/page.html" %}
 {% from "infoarbo/recherche_carte.html" import recherche_carte %}
+{% from "infoarbo/commandes_carte.html" import boutons_carte, afficher_arbres %}
 
 {% block styles %}
     {{ super() }}
@@ -9,23 +10,34 @@
 {% block infoarbo %}
 <div class="ia-largeur ia-contenu ia-detail ia-terrain">
     <nav class="ia-raccourcis" aria-label="Modes InfoArbo">
-        <a href="{{ lien('infoarbo.mode_terrain') }}">Mode terrain</a>
-        <a href="{{ lien('infoarbo.configurer_options') }}">Options</a>
+        <a href="{{ lien_terrain }}" data-mode-terrain>Mode terrain</a>
     </nav>
     <h1>Mode transit</h1>
     {% if disponible %}
     <div data-transit data-position="{{ lien('infoarbo.position_transit') }}" data-zones="{{ lien('infoarbo.couche_camionnage') }}">
         {{ recherche_carte('transit', lien, options.periode) }}
-        <label for="arrondissement-transit">Arrondissement des arbres
-            <select id="arrondissement-transit" data-transit-arrondissement>
-                <option value="">Tous</option>
-                {% for code, nom in arrondissements | dictsort %}
-                <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
-                {% endfor %}
-            </select>
-        </label>
-        <div class="ia-terrain-carte" data-transit-carte role="region" aria-label="Carte OpenStreetMap du mode transit"></div>
-        <p class="ia-terrain-source" data-statut-tuiles hidden>Fond OpenStreetMap indisponible.</p>
+        <div class="ia-couches-camionnage" role="group" aria-label="Couches de camionnage">
+            <label><input type="checkbox" data-afficher-reseau checked> Réseau de camionnage</label>
+            <label><input type="checkbox" data-afficher-zones checked> Zones d’interdiction</label>
+        </div>
+        <div data-panneau-carte>
+            {{ afficher_arbres('carte-transit') }}
+            <div class="ia-carte-vue">
+                <div class="ia-terrain-carte" id="carte-transit" data-transit-carte role="region" aria-label="Carte OpenStreetMap du mode transit"></div>
+                {{ boutons_carte('carte-transit') }}
+                <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
+            </div>
+        </div>
+        <p class="ia-terrain-source" data-statut-reseau role="status" hidden>Chargement incomplet des tronçons de camionnage.</p>
+        <div class="ia-carte-legende ia-legende-camionnage" data-legende-reseau role="group" aria-label="Légende du réseau de camionnage">
+            <span><i aria-hidden="true" style="--ia-teinte: #54de0c"></i> Transit permis</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #d0ee12"></i> Restreint</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #f8ad02"></i> Partiellement interdit</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #d01214"></i> Interdit sauf livraison locale</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #a812de"></i> Interdit en tout temps</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #a0a09e"></i> Non classifié</span>
+            <span><i aria-hidden="true" style="--ia-teinte: #070707"></i> Non applicable</span>
+        </div>
         <p data-camionnage role="status">Choisis une destination ou active le suivi de ta position.</p>
         <p data-adresse-indicative hidden></p>
         <p class="ia-terrain-source">Les zones colorées indiquent les interdictions au transit des camions, avec exception pour la livraison locale. La signalisation en vigueur a préséance. <a href="https://www.donneesquebec.ca/recherche/dataset/vmtl-camionnage-reglements">Source des zones de camionnage</a></p>

@@ -16,3 +16,10 @@
         {% block infoarbo %}{% endblock %}
     </div>
 {% endblock %}
+{% block footer %}
+    <footer class="ia ia-largeur ia-pied" aria-label="Attribution des données">
+        <p>Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0</p>
+        {% block liens_pied %}{% endblock %}
+    </footer>
+    {{ super() }}
+{% endblock %}

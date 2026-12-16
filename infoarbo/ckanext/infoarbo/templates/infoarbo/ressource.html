@@ -11,7 +11,7 @@
 {% block infoarbo %}
 <div class="ia-largeur ia-contenu ia-detail">
     {% set ancre = 'arrondissement-' ~ fichier.acronyme if fichier.acronyme else fichier.section %}
-    <p><a href="{{ lien('infoarbo.accueil') }}#{{ ancre }}">Retour au catalogue</a></p>
+    <p><a href="{{ lien('infoarbo.accueil') }}#{{ ancre }}">Retour</a></p>
     <header class="ia-detail-entete">
         <h1>{{ fichier.titre }}</h1>
         {% if fichier.description %}<p>{{ fichier.description }}</p>{% endif %}

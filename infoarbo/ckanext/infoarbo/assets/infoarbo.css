@@ -45,7 +45,6 @@
 }
 
 .ia-entete .ia-largeur,
-.ia-pied,
 .ia-vedette-entete {
     display: flex;
     flex-wrap: wrap;
@@ -249,10 +248,13 @@
 }
 
 .ia-pied {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
     border-top: 1px solid var(--ia-bordure);
-    margin-top: 2rem;
-    padding-top: 1rem;
+    padding-block: 1rem 2rem;
     color: var(--ia-neutre);
+    text-align: center;
 }
 
 .ia-pied p {
@@ -546,7 +548,7 @@
     grid-template-columns: minmax(0, 1fr);
 }
 
-.ia-carte-panneau-agrandi .ia-carte-osm {
+.ia-carte-panneau-agrandi :is(.ia-carte-osm, .ia-terrain-carte) {
     height: clamp(38rem, 76vh, 58rem);
     height: clamp(38rem, 76dvh, 58rem);
 }
@@ -567,7 +569,7 @@
 
 .ia-carte-vue > canvas {
     cursor: grab;
-    touch-action: pan-y;
+    touch-action: none;
 }
 
 .ia-carte-vue > canvas:active {
@@ -601,8 +603,7 @@
     left: 3rem;
     z-index: 1;
     display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
+    flex-flow: row-reverse wrap;
     gap: 0.35rem;
     pointer-events: none;
 }
@@ -856,6 +857,10 @@
     margin-bottom: 0.5rem;
 }
 
+.ia-options .ia-terrain-saisie {
+    width: 100%;
+}
+
 .ia-repere-carte {
     margin-bottom: 0.75rem;
 }
@@ -975,12 +980,34 @@
     margin-block: 0.85rem;
 }
 
-.ia-terrain-carte {
-    z-index: 0;
-    height: clamp(15rem, 40vh, 25rem);
+[data-panneau-carte] {
     margin-block: 0.8rem;
-    border: 1px solid var(--ia-bordure);
-    border-radius: 0.4rem;
+}
+
+[data-panneau-carte] > .ia-carte-vue {
+    margin-top: 0.4rem;
+}
+
+.ia-terrain-carte {
+    isolation: isolate;
+    height: clamp(15rem, 40vh, 25rem);
+}
+
+.ia-couches-camionnage {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+    margin-top: 0.6rem;
+}
+
+.ia-legende-camionnage[hidden] {
+    display: none;
+}
+
+.ia-legende-camionnage i {
+    width: 1.3em;
+    height: 0.2em;
+    vertical-align: middle;
 }
 
 .ia-terrain-carte .ia-terrain-etiquette {

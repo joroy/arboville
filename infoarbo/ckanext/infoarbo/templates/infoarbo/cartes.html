@@ -1,5 +1,6 @@
 {% extends "infoarbo/page.html" %}
 {% from "infoarbo/recherche_carte.html" import recherche_carte %}
+{% from "infoarbo/commandes_carte.html" import boutons_carte, afficher_arbres %}
 
 {% block styles %}
     {{ super() }}
@@ -16,9 +17,8 @@
 
 {% block infoarbo %}
 <div class="ia-largeur ia-contenu ia-detail">
-    <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour au catalogue</a></p>
+    <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour</a></p>
     <h1>Cartes des arbres publics</h1>
-    <p><a href="{{ lien('infoarbo.configurer_options') }}">Options</a></p>
     {% if canopee_disponible %}
     <nav class="ia-raccourcis" aria-label="Choisir une carte">
         <a href="#arbres-par-rue">Arbres par rue</a>
@@ -55,7 +55,7 @@
                     <label>Jusqu’à <input data-annee-max type="number" min="1" max="9999"></label>
                 </fieldset>
                 <div class="ia-carte-actions">
-                    <label><input data-afficher-arbres type="checkbox" checked> Afficher les arbres</label>
+                    {{ afficher_arbres('carte-osm-arbres') }}
                     <button type="button" data-effacer-filtres>Effacer les filtres</button>
                 </div>
             </div>
@@ -63,10 +63,7 @@
             <div class="ia-carte-panneau">
                 <div class="ia-carte-vue">
                     <div class="ia-carte-osm" id="carte-osm-arbres" data-carte-osm role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
-                    <div class="ia-carte-boutons">
-                        <button type="button" data-recentrer-resultats>Cadrer les résultats</button>
-                        <button type="button" data-agrandir-carte aria-controls="carte-osm-arbres" aria-expanded="false">Agrandir la carte</button>
-                    </div>
+                    {{ boutons_carte('carte-osm-arbres', cadrer_resultats=true) }}
                     <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
                 </div>
                 <div class="ia-carte-tableau">

@@ -7,11 +7,10 @@
 
 {% block infoarbo %}
 <div class="ia-largeur ia-contenu ia-detail ia-terrain">
-    <p><a href="{{ lien('infoarbo.accueil') }}">Retour au catalogue</a></p>
+    <p><a href="{{ lien('infoarbo.accueil') }}">Retour</a></p>
     <h1>Mode terrain</h1>
     <nav class="ia-raccourcis" aria-label="Modes InfoArbo">
-        <a href="{{ lien('infoarbo.mode_transit') }}">Mode transit</a>
-        <a href="{{ lien('infoarbo.configurer_options') }}">Options</a>
+        <a href="{{ lien_transit }}" data-mode-transit>Mode transit</a>
     </nav>
     <form class="ia-terrain-recherche" action="{{ lien('infoarbo.mode_terrain') }}" method="get" role="search"
           {% if disponible %}data-suggestions="{{ lien('infoarbo.suggestions_terrain') }}"{% endif %}>

@@ -11,11 +11,11 @@
     <header class="ia-entete">
         <div class="ia-largeur">
             <a class="ia-marque" href="{{ lien('infoarbo.accueil') }}">{{ nom_site }}</a>
-            <a class="ia-portail" href="https://donnees.montreal.ca/">Données ouvertes de Montréal</a>
         </div>
     </header>
     <main>
         {% block primary_content %}{% endblock %}
     </main>
+    {% block footer %}{% endblock %}
 </body>
 </html>

@@ -80,7 +80,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   de celle d’une adresse et conserve l’adresse choisie pendant la sélection
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 - Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
-  Annote sur la carte les dix arbres les plus proches à moins de 50 m.
+  Annote sur la carte les arbres les plus proches à moins de 50 m selon
+  la limite choisie dans les options. La valeur par défaut est de dix arbres.
   Chaque étiquette affiche les quatre premières lettres du sigle et le DHP
   et permet de sélectionner l’arbre. Le repère affiche le numéro
   d’emplacement dans son infobulle. Calcule la distance
@@ -93,6 +94,16 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Pour le mode transit, utilise les polygones officiels des zones de camionnage.
   Une adresse indicative doit se trouver à l’intérieur de la zone détectée.
   Distingue une position hors des zones cartographiées des données indisponibles.
+  Affiche le réseau filaire du MTMD par le service WMS `aq_camion` avec sa
+  légende. Conserve les polygones municipaux pour déterminer la zone du point.
+  Utilise la même sélection par distance et la même limite qu’en mode terrain.
+  Conserve la recherche et le choix parmi plusieurs résultats dans l’URL. Garde
+  les coordonnées GPS hors de l’URL.
+  Entre les modes terrain et transit, transmets la recherche et la destination
+  sélectionnée. Le lien vers les options se trouve sur l’accueil.
+- Sur les trois cartes Leaflet, conserve le cadrage lors de l’agrandissement
+  et masque ensemble les arbres, leurs annotations et leurs traits.
+  Prends en charge le zoom à la molette et par pincement sur les cartes.
 
 ## Commandes de travail
 

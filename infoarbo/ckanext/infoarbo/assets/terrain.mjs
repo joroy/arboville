@@ -23,6 +23,7 @@ if (conteneurCarte && window.L) {
     actualiserCarte(JSON.parse(conteneurCarte.dataset.pointsTerrain));
 
     const destination = contenu.querySelector("#destination");
+    const lienTransit = document.querySelector("[data-mode-transit]");
     const trajet = contenu.querySelector('[data-terrain-zone="trajet"]');
     const message = document.querySelector("[data-terrain-message]");
     const zones = contenu.querySelectorAll("[data-terrain-zone]");
@@ -55,6 +56,7 @@ if (conteneurCarte && window.L) {
                 zone.replaceChildren(...nouvelle.childNodes);
             }
             destination.hidden = resultats.querySelector("#destination").hidden;
+            lienTransit.href = resultats.querySelector("[data-terrain-contenu]").dataset.lienTransit;
             conteneurCarte.dataset.pointsTerrain = donneesCarte;
             const carte = actualiserCarte(points);
             if (centrerCarte && carte) carte.panTo(points[0].position, { animate: false });

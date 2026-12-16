@@ -1,4 +1,4 @@
-import { ajouterFondOpenStreetMap, ZOOM_MAX } from "./carte-osm.mjs";
+import { activerAgrandissementCarte, ajouterFondOpenStreetMap, ZOOM_MAX } from "./carte-osm.mjs";
 
 function placerEtiquettes(carte, etiquettes, points) {
     const L = window.L;
@@ -51,18 +51,32 @@ function styleRepere({ selectionne, voisin }) {
         : { radius: voisin ? 6 : 8, fillColor: voisin ? "#146051" : "#a6192e" };
 }
 
+function memesPositions(anciens, nouveaux) {
+    return anciens.length === nouveaux.length && anciens.every(({ position }, index) =>
+        position.every((valeur, axe) => valeur === nouveaux[index].position[axe]));
+}
+
 export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = null) {
     const L = window.L;
+    const panneau = conteneur.closest("[data-panneau-carte]");
+    const afficherArbres = panneau.querySelector("[data-afficher-arbres]");
     let carte;
     let couches;
+    let source = [];
     let points = [];
     const reperes = [];
     const etiquettes = [];
     const placer = () => placerEtiquettes(carte, etiquettes, points);
 
-    return (nouveauxPoints, suivi = false) => {
-        conteneur.hidden = nouveauxPoints.length === 0 && !vueInitiale;
-        if (conteneur.hidden) {
+    activerAgrandissementCarte(panneau);
+    new ResizeObserver(() => carte?.invalidateSize()).observe(conteneur);
+    afficherArbres.addEventListener("change", () => actualiser(source, true));
+
+    function actualiser(nouveauxPoints, suivi = false) {
+        const memeCadrage = memesPositions(source, nouveauxPoints);
+        source = nouveauxPoints;
+        panneau.hidden = source.length === 0 && !vueInitiale;
+        if (panneau.hidden) {
             carte?.remove();
             carte = null;
             indicationTuiles.hidden = true;
@@ -74,7 +88,7 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
 
         const nouvelleCarte = !carte;
         if (nouvelleCarte) {
-            carte = L.map(conteneur, { maxZoom: ZOOM_MAX, scrollWheelZoom: false, zoomControl: false, zoomAnimation: false });
+            carte = L.map(conteneur, { maxZoom: ZOOM_MAX, zoomControl: false, zoomAnimation: false });
             couches = L.layerGroup().addTo(carte);
             L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
             ajouterFondOpenStreetMap(carte, indicationTuiles);
@@ -87,11 +101,10 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
             if (vueInitiale) carte.setView(vueInitiale, 12);
         }
 
-        const memeCadrage = points.length === nouveauxPoints.length && points.every(({ position }, index) =>
-            position.every((valeur, axe) => valeur === nouveauxPoints[index].position[axe]));
-        const memesReperes = memeCadrage && points.every(({ url, voisin }, index) =>
-            url === nouveauxPoints[index].url && voisin === nouveauxPoints[index].voisin);
-        points = nouveauxPoints;
+        const visibles = afficherArbres.checked ? source : source.filter(({ arbre }) => !arbre);
+        const memesReperes = memeCadrage && memesPositions(points, visibles) && points.every(({ url, voisin }, index) =>
+            url === visibles[index].url && voisin === visibles[index].voisin);
+        points = visibles;
         if (memesReperes) {
             for (const [index, point] of points.entries()) {
                 const { marqueur, lien, trait, texte } = reperes[index];
@@ -115,12 +128,12 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
         reperes.length = 0;
         etiquettes.length = 0;
         if (!memeCadrage && (!suivi || nouvelleCarte)) {
-            if (points.length === 0) {
+            if (source.length === 0) {
                 carte.setView(vueInitiale, 12);
-            } else if (points.length === 1) {
-                carte.setView(points[0].position, 19);
+            } else if (source.length === 1) {
+                carte.setView(source[0].position, 19);
             } else {
-                carte.fitBounds(points.map(({ position }) => position), { padding: [24, 24] });
+                carte.fitBounds(source.map(({ position }) => position), { padding: [24, 24] });
             }
         }
 
@@ -157,5 +170,7 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
         if (marqueurSelectionne) marqueurSelectionne.bringToFront();
         placer();
         return carte;
-    };
+    }
+
+    return actualiser;
 }

@@ -3,6 +3,15 @@ const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
 export const ZOOM_MAX = 22;
 
+export function activerAgrandissementCarte(panneau) {
+    const bouton = panneau.querySelector("[data-agrandir-carte]");
+    bouton.addEventListener("click", () => {
+        const agrandie = panneau.classList.toggle("ia-carte-panneau-agrandi");
+        bouton.setAttribute("aria-expanded", String(agrandie));
+        bouton.textContent = agrandie ? "Réduire la carte" : "Agrandir la carte";
+    });
+}
+
 export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
     const fond = window.L.tileLayer(tuilesOSM, {
         attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
@@ -77,7 +86,7 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     const conteneur = section.querySelector("[data-carte-osm]");
     const indicationTuiles = section.querySelector("[data-statut-tuiles]");
     const carte = L.map(conteneur, { minZoom: 9, maxZoom: ZOOM_MAX, preferCanvas: true, zoomControl: false,
-                                   scrollWheelZoom: false, zoomAnimation: false });
+                                   zoomAnimation: false });
     const ajuster = ([ouest, sud, est, nord]) => {
         carte.fitBounds([[sud, ouest], [nord, est]], { padding: [24, 24], maxZoom: 17 });
     };
@@ -93,13 +102,15 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     calque.setAttribute("aria-hidden", "true");
     const contexte = calque.getContext("2d");
     let arbres = [];
+    let arbresAffiches = true;
     let image;
     let zoomEnCours = false;
 
     function redessiner() {
         cancelAnimationFrame(image);
         image = requestAnimationFrame(() => {
-            if (zoomEnCours) return;
+            calque.hidden = zoomEnCours || !arbresAffiches;
+            if (calque.hidden) return;
             const taille = carte.getSize();
             const pixels = Math.min(2, window.devicePixelRatio || 1);
             L.DomUtil.setPosition(calque, carte.containerPointToLayerPoint([0, 0]));
@@ -120,7 +131,6 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
                 contexte.arc(x, y, rayon, 0, 2 * Math.PI);
                 contexte.fill();
             }
-            calque.hidden = false;
         });
     }
 
@@ -134,14 +144,9 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     });
     carte.on("moveend resize", redessiner);
     new ResizeObserver(() => carte.invalidateSize()).observe(conteneur);
-    const agrandir = section.querySelector("[data-agrandir-carte]");
-    const panneau = conteneur.closest(".ia-carte-panneau");
-    agrandir.addEventListener("click", () => {
-        const agrandie = panneau.classList.toggle("ia-carte-panneau-agrandi");
-        agrandir.setAttribute("aria-expanded", String(agrandie));
-        agrandir.textContent = agrandie ? "Réduire la carte" : "Agrandir la carte";
-    });
+    activerAgrandissementCarte(conteneur.closest(".ia-carte-panneau"));
     carte.on("click", (event) => {
+        if (!arbresAffiches) return;
         const rayon = 8;
         const nordOuest = carte.containerPointToLatLng(event.containerPoint.subtract([rayon, rayon]));
         const sudEst = carte.containerPointToLatLng(event.containerPoint.add([rayon, rayon]));
@@ -164,14 +169,25 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     });
 
     const repere = L.circleMarker([0, 0], { radius: 8, color: "#fff", weight: 2, fillColor: "#005eb8", fillOpacity: 1 });
+    let repereArbre = false;
+
+    function actualiserRepere() {
+        if (repereArbre && !arbresAffiches) repere.remove();
+        else repere.addTo(carte);
+    }
+
     return {
         ajuster,
-        centrer(position) {
-            repere.setLatLng(position).addTo(carte);
+        centrer(position, arbre) {
+            repereArbre = arbre;
+            repere.setLatLng(position);
+            actualiserRepere();
             carte.setView(position, Math.max(19, carte.getZoom()), { animate: false });
         },
-        afficher(points) {
+        afficher(points, visibles) {
             arbres = points;
+            arbresAffiches = visibles;
+            if (repereArbre) actualiserRepere();
             carte.closePopup();
             redessiner();
         },

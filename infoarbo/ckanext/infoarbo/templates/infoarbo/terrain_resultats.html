@@ -1,3 +1,5 @@
+{% from "infoarbo/commandes_carte.html" import boutons_carte, afficher_arbres %}
+
 {% macro adresse(lieu) -%}
     {{ [lieu.civique, lieu.rue] | select | join(' ') }}
 {%- endmacro %}
@@ -15,7 +17,7 @@
 </li>
 {% endmacro %}
 
-<div data-terrain-contenu>
+<div data-terrain-contenu data-lien-transit="{{ lien_transit }}">
     {% if not disponible %}
     <p>La recherche sera disponible après la prochaine publication du relevé arboricole.</p>
     {% else %}
@@ -72,8 +74,14 @@
         {% endif %}
         {% endif %}
         </div>
-        <div class="ia-terrain-carte" data-points-terrain='{{ points_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"{% if not points_carte %} hidden{% endif %}></div>
-        <p class="ia-terrain-source" data-statut-tuiles hidden>Fond OpenStreetMap indisponible.</p>
+        <div data-panneau-carte{% if not points_carte %} hidden{% endif %}>
+            {{ afficher_arbres('carte-terrain') }}
+            <div class="ia-carte-vue">
+                <div class="ia-terrain-carte" id="carte-terrain" data-points-terrain='{{ points_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"></div>
+                {{ boutons_carte('carte-terrain') }}
+                <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
+            </div>
+        </div>
         <div data-terrain-zone="arbre">
         {% if arbre %}
         <dl class="ia-terrain-details">

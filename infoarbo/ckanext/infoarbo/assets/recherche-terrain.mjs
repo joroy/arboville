@@ -113,7 +113,7 @@ export async function envoyerPosition(url, donnees, signal) {
     return reponse.json();
 }
 
-export function activerReperes(conteneur, afficher) {
+export function activerReperes(conteneur, afficher, historique = null) {
     const formulaire = conteneur.querySelector("form");
     const champ = formulaire.querySelector("input");
     const statut = conteneur.querySelector("[data-statut-repere]");
@@ -141,35 +141,55 @@ export function activerReperes(conteneur, afficher) {
         arreter();
         choix.hidden = true;
         statut.textContent = repere.libelle;
+        historique?.actualiserLien(repere.id);
         afficher(repere, false);
     }
 
     if (champ) {
-        activerSuggestions(formulaire);
-        formulaire.addEventListener("submit", async (evenement) => {
-            evenement.preventDefault();
+        const fermerSuggestions = activerSuggestions(formulaire);
+
+        async function rechercher(saisie, selection = null, adresse = null) {
             arreter();
             recherche?.abort();
+            fermerSuggestions();
+            choix.hidden = true;
+            const sansDestination = !saisie && !selection;
+            historique?.actualiserLien();
+            historique?.reinitialiser(sansDestination);
+            if (sansDestination) {
+                statut.textContent = "";
+                return;
+            }
+
             const controleur = new AbortController();
             recherche = controleur;
             const url = new URL(formulaire.dataset.reperes, document.baseURI);
-            url.searchParams.set("q", champ.value.trim());
-            choix.hidden = true;
+            if (saisie) url.searchParams.set("q", saisie);
+            if (selection) url.searchParams.set("selection", selection);
+            if (adresse) url.searchParams.set("adresse", adresse);
             statut.textContent = "Recherche du point de repère…";
             try {
                 const reponse = await fetch(url, { signal: controleur.signal });
                 if (!reponse.ok) throw new Error("Recherche indisponible");
                 const reperes = await reponse.json();
                 if (controleur.signal.aborted) return;
-                if (reperes.length === 1) {
-                    selectionner(reperes[0]);
+                const repereChoisi = reperes.find((repere) => repere.id === selection);
+                if (repereChoisi || reperes.length === 1) {
+                    selectionner(repereChoisi || reperes[0]);
                 } else if (reperes.length) {
                     choix.replaceChildren(...reperes.map((repere) => {
                         const ligne = document.createElement("li");
                         const option = document.createElement("button");
                         option.type = "button";
                         option.textContent = repere.libelle;
-                        option.addEventListener("click", () => selectionner(repere));
+                        option.addEventListener("click", () => {
+                            if (historique) {
+                                const url = new URL(location.href);
+                                url.searchParams.set("selection", repere.id);
+                                history.replaceState(history.state, "", url);
+                            }
+                            selectionner(repere);
+                        });
                         ligne.append(option);
                         return ligne;
                     }));
@@ -181,7 +201,38 @@ export function activerReperes(conteneur, afficher) {
             } catch {
                 if (!controleur.signal.aborted) statut.textContent = "Recherche indisponible. Réessaie.";
             }
+        }
+
+        formulaire.addEventListener("submit", (evenement) => {
+            evenement.preventDefault();
+            const saisie = champ.value.trim().slice(0, champ.maxLength);
+            if (!saisie) return;
+
+            if (historique) {
+                const url = new URL(location.href);
+                const memeRecherche = url.searchParams.get("q") === saisie;
+                url.searchParams.set("q", saisie);
+                url.searchParams.delete("selection");
+                url.searchParams.delete("adresse");
+                if (!memeRecherche) history.pushState(history.state, "", url);
+                else if (url.href !== location.href) history.replaceState(history.state, "", url);
+            }
+            rechercher(saisie);
         });
+
+        if (historique) {
+            function restaurerRecherche() {
+                const parametres = new URLSearchParams(location.search);
+                champ.value = (parametres.get("q") ?? "").trim().slice(0, champ.maxLength);
+                rechercher(champ.value, parametres.get("selection"), parametres.get("adresse"));
+            }
+
+            window.addEventListener("popstate", restaurerRecherche);
+            window.addEventListener("pageshow", ({ persisted }) => {
+                if (persisted) restaurerRecherche();
+            });
+            restaurerRecherche();
+        }
     }
 
     function actualiserPosition() {

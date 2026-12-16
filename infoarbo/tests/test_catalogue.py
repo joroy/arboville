@@ -102,20 +102,34 @@ def test_accueil_et_catalogue_des_artefacts(portail):
         assert reponse.headers["X-Content-Type-Options"] == "nosniff"
 
 
+@pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/options"))
+def test_attribution_dans_le_pied_de_page(portail, chemin):
+    client, *_ = portail
+    reponse = client.get(chemin)
+    assert reponse.status_code == 200
+    page = reponse.get_data(as_text=True)
+    entete = page.split("</header>", 1)[0]
+    assert "donnees.montreal.ca" not in entete
+    pied = page.split("</main>", 1)[1]
+    assert 'aria-label="Attribution des données"' in pied
+    assert 'Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0' in pied
+    assert ('href="/infoarbo/catalogue.json">Catalogue en JSON</a>' in pied) == (chemin == "/infoarbo/")
+
+
 def test_gabarit_herite_du_theme_actif():
     app = Flask(__name__)
     app.jinja_loader = ChoiceLoader([
         DictLoader({"page.html": (
             "<head>{% block styles %}<link href='/theme.css'>{% endblock %}</head>"
             "<header>Navigation du thème</header>{% block primary_content %}{% endblock %}"
-            "<footer>Pied de page du thème</footer>"
+            "{% block footer %}<footer>Pied de page du thème</footer>{% endblock %}"
         )}),
         FileSystemLoader(PROJECT / "ckanext" / "infoarbo" / "templates"),
     ])
     app.register_blueprint(creer_routes(dict, cadre="page.html"))
     page = app.test_client().get("/infoarbo/").get_data(as_text=True)
     for texte in ("/theme.css", "/infoarbo/assets/infoarbo.css", "Navigation du thème",
-                   "Les arbres publics de Montréal", "Pied de page du thème"):
+                   "Les arbres publics de Montréal", "Licence CC BY-NC-SA 4.0", "Pied de page du thème"):
         assert texte in page
 
 
@@ -298,6 +312,24 @@ def test_cartes_et_exports_accessibles_depuis_le_catalogue(portail):
     assert 'href="/infoarbo/assets/leaflet/leaflet.css"' in page
     assert client.get("/infoarbo/assets/leaflet/leaflet.js").status_code == 200
     assert client.get("/infoarbo/ressources/diversite-par-arrondissement.csv").status_code == 200
+
+
+@pytest.mark.parametrize(("page", "ancre", "exports"), (
+    ("cartes", "#analyses", {"carte-arbres.json": "{}"}),
+    ("terrain", "", {}),
+    ("diversite", "#analyses", {"diversite-par-arrondissement.csv": "capture_utc,arrondissement\n",
+                                "composition-taxonomique.csv": "capture_utc,arrondissement,niveau\n"}),
+    ("ressources/arbres-par-rue.csv", "#analyses", {"arbres-par-rue.csv": "Rue,Arbres\nVerdun,2\n"}),
+))
+def test_lien_retour_au_catalogue(portail, page, ancre, exports):
+    client, resultats, *_ = portail
+    for nom, contenu in exports.items():
+        (resultats / nom).write_text(contenu, encoding="utf-8")
+
+    reponse = client.get(f"/infoarbo/{page}")
+
+    assert reponse.status_code == 200
+    assert f'href="/infoarbo/{ancre}">Retour</a>' in reponse.get_data(as_text=True)
 
 
 def test_diversite_requiert_les_deux_exports(portail):
