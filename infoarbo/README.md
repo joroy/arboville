@@ -146,6 +146,10 @@ Si tu as déjà une capture dans `data/snapshots/`, `just publier` peut partir d
 
 `just site` lance l’aperçu Flask d’**Info Arbo Montréal** sur `0.0.0.0:5000`. Ouvre `http://127.0.0.1:5000/infoarbo/` sur la machine qui héberge le serveur. Depuis une autre machine du réseau local, utilise son adresse IP, par exemple `http://192.168.1.42:5000/infoarbo/`. Pour utiliser un autre port, lance `just site 8080`.
 
+`just site-https` lance le même aperçu en HTTPS sur `0.0.0.0:5443`. Ouvre `https://localhost:5443/infoarbo/`. Par défaut, OpenSSL crée un certificat temporaire autosigné pour `localhost` et `127.0.0.1`. Le navigateur affiche un avertissement pour ce certificat.
+
+Pour tester la géolocalisation depuis un autre appareil, utilise un certificat reconnu par cet appareil et valide pour le nom ou l’adresse IP utilisé dans l’URL. Fournis le port, le certificat et sa clé avec `just site-https 5443 /chemin/certificat.pem /chemin/cle.pem`. [Géolocalisation dans le navigateur](https://developer.mozilla.org/fr/docs/Web/API/Geolocation/getCurrentPosition)
+
 L’aperçu affiche la distribution du DHP, des aperçus des tableaux et les liens vers les graphiques, le classeur Excel, les fichiers municipaux et les captures horodatées. Les mêmes routes sont disponibles dans CKAN.
 
 Au bas du catalogue, chaque arrondissement rassemble ses graphiques de suivi mensuel et annuel et ses fichiers d’essences, lorsqu’ils sont publiés.

@@ -60,6 +60,27 @@ publier:
 site port="5000":
     {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --host 0.0.0.0 --port "$1"
 
+# Lance l’aperçu de développement en HTTPS sur le réseau local.
+[positional-arguments]
+site-https port="5443" certificat="" cle="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    certificat="$2"
+    cle="$3"
+    if [[ -z "$certificat" && -z "$cle" ]]; then
+        dossier_tls=$(mktemp -d)
+        trap 'rm -rf -- "$dossier_tls"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        certificat="$dossier_tls/certificat.pem"
+        cle="$dossier_tls/cle.pem"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 -days 1 \
+            -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' \
+            -out "$certificat" -keyout "$cle"
+    fi
+    {{INFOARBO}} site --donnees "{{DATA_DIR}}" --publication "{{PUBLICATION_DIR}}" --host 0.0.0.0 --port "$1" \
+        --certificat="$certificat" --cle="$cle"
+
 # Vérifie par HTTP les pages et téléchargements du catalogue publié.
 [positional-arguments]
 test-ckan url:

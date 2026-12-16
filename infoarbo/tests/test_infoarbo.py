@@ -158,7 +158,7 @@ class TestInfoArbo:
         self.executable("apt-get", (
             '#!/bin/bash\nset -eu\nprintf "%s\\n" "$*" >> apt.log\n'
             'if [[ "$1" == install ]]; then\n'
-            '    for outil in csvcut libreoffice localc; do /bin/ln -s /bin/true "bin/$outil"; done\n'
+            '    for outil in csvcut libreoffice localc openssl; do /bin/ln -s /bin/true "bin/$outil"; done\n'
             'fi\n'
         ))
         self.executable("python3", (
@@ -177,7 +177,7 @@ class TestInfoArbo:
         assert (self.root / "résultats locaux").is_dir()
         update, install = (self.root / "apt.log").read_text().splitlines()
         assert update == "update"
-        assert install.split()[:5] == ["install", "-y", "csvkit", "libreoffice-calc", "python3-venv"]
+        assert install.split()[:6] == ["install", "-y", "csvkit", "libreoffice-calc", "openssl", "python3-venv"]
         assert (self.root / "pip.log").read_text().splitlines() == [
             "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e .",
             "-m pip install duckdb-cli",

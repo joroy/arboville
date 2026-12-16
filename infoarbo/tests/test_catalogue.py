@@ -27,11 +27,13 @@ def portail(tmp_path):
     return creer_app(resultats, donnees, references).test_client(), resultats, donnees, references
 
 
-@pytest.mark.parametrize(("options", "hote"), (
-    ([], "127.0.0.1"),
-    (["--host", "0.0.0.0"], "0.0.0.0"),
+@pytest.mark.parametrize(("options", "hote", "tls"), (
+    ([], "127.0.0.1", None),
+    (["--host", "0.0.0.0"], "0.0.0.0", None),
+    (["--certificat", "certificat local.pem", "--cle", "cle locale.pem"], "127.0.0.1",
+     ("certificat local.pem", "cle locale.pem")),
 ))
-def test_commande_site_transmet_l_hote_le_port_et_les_chemins(monkeypatch, options, hote):
+def test_commande_site_transmet_l_hote_le_port_et_les_chemins(monkeypatch, options, hote, tls):
     dossiers, options_flask = [], []
 
     def creer_app_test(*args):
@@ -46,7 +48,18 @@ def test_commande_site_transmet_l_hote_le_port_et_les_chemins(monkeypatch, optio
     cli.main()
 
     assert dossiers == [(Path("exports"), Path("sources"), Path("ref"))]
-    assert options_flask == [{"host": hote, "port": 8080, "use_reloader": True}]
+    assert options_flask == [{"host": hote, "port": 8080, "use_reloader": True, "ssl_context": tls}]
+
+
+@pytest.mark.parametrize("option", ("--certificat", "--cle"))
+def test_commande_site_demande_le_certificat_et_la_cle(monkeypatch, capsys, option):
+    monkeypatch.setattr(sys, "argv", ["infoarbo", "site", option, "local.pem"])
+
+    with pytest.raises(SystemExit) as erreur:
+        cli.main()
+
+    assert erreur.value.code == 2
+    assert "Fournis --certificat et --cle ensemble." in capsys.readouterr().err
 
 
 def test_accueil_et_catalogue_des_artefacts(portail):

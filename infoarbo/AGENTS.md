@@ -153,6 +153,9 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   des quartiers pour le rapprochement avec la canopée de 2019.
 - `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
 - `just site` lance l’aperçu Flask à `/infoarbo/` et écoute sur `0.0.0.0:5000`.
+- `just site-https` lance l’aperçu HTTPS sur `0.0.0.0:5443` avec un certificat
+  temporaire OpenSSL. Passe le port, le certificat et sa clé pour utiliser tes
+  propres fichiers PEM.
 - `just test-ckan URL` vérifie par HTTP les pages et téléchargements d’un
   catalogue publié via CKAN ou l’aperçu Flask.
 

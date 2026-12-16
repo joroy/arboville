@@ -18,10 +18,10 @@ def creer_app(resultats, donnees, references):
     return app
 
 
-def servir_apercu(resultats, donnees, references, port, *, hote="127.0.0.1"):
+def servir_apercu(resultats, donnees, references, port, *, hote="127.0.0.1", tls=None):
     app = creer_app(resultats, donnees, references)
     app.config["TEMPLATES_AUTO_RELOAD"] = True
-    app.run(host=hote, port=port, use_reloader=True)
+    app.run(host=hote, port=port, use_reloader=True, ssl_context=tls)
 
 
 def main():

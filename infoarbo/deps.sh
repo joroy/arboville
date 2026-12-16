@@ -10,6 +10,7 @@ installer_systeme() {
     command -v flock >/dev/null || packages+=(util-linux)
     command -v sha256sum >/dev/null || packages+=(coreutils)
     command -v python3 >/dev/null || packages+=(python3)
+    command -v openssl >/dev/null || packages+=(openssl)
     if ! venv/bin/python3 -m pip --version >/dev/null 2>&1 &&
         ! python3 -m ensurepip --version >/dev/null 2>&1; then
         packages+=(python3-venv)
