@@ -1,6 +1,6 @@
-export function activerSuggestions(formulaire, valider = () => formulaire.requestSubmit()) {
-    const champ = formulaire.querySelector("input[type=search]");
-    const liste = formulaire.querySelector("[role=listbox]");
+export function activerSuggestions(conteneur, valider = () => conteneur.requestSubmit(), proposer) {
+    const champ = conteneur.querySelector("input[type=search]");
+    const liste = conteneur.querySelector("[role=listbox]");
 
     champ.setAttribute("role", "combobox");
     champ.setAttribute("aria-autocomplete", "list");
@@ -30,13 +30,17 @@ export function activerSuggestions(formulaire, valider = () => formulaire.reques
     async function afficherSuggestions(saisie) {
         const controleur = new AbortController();
         requete = controleur;
-        const url = new URL(formulaire.dataset.suggestions, document.baseURI);
-        url.searchParams.set("q", saisie);
-
         try {
-            const reponse = await fetch(url, { signal: controleur.signal });
-            if (!reponse.ok) return;
-            const suggestions = await reponse.json();
+            let suggestions;
+            if (proposer) {
+                suggestions = proposer(saisie);
+            } else {
+                const url = new URL(conteneur.dataset.suggestions, document.baseURI);
+                url.searchParams.set("q", saisie);
+                const reponse = await fetch(url, { signal: controleur.signal });
+                if (!reponse.ok) return;
+                suggestions = await reponse.json();
+            }
             if (controleur.signal.aborted || suggestions.length === 0) return;
 
             const options = suggestions.map(({ valeur, libelle }, index) => {
@@ -113,27 +117,56 @@ export async function envoyerPosition(url, donnees, signal) {
     return reponse.json();
 }
 
-export function activerReperes(conteneur, afficher, historique = null) {
+export function suivrePosition(periode, afficher, signaler) {
+    if (!window.isSecureContext || !navigator.geolocation) {
+        signaler("Ouvre le site en HTTPS ou sur localhost avec un navigateur qui permet la localisation.", true);
+        return null;
+    }
+    let active = true;
+    let dernierePosition;
+    let positionAffichee;
+
+    function actualiser() {
+        if (!active || !dernierePosition || dernierePosition === positionAffichee) return;
+        positionAffichee = dernierePosition;
+        afficher(dernierePosition);
+    }
+
+    const surveillance = navigator.geolocation.watchPosition(({ coords }) => {
+        if (!active) return;
+        const { latitude, longitude } = coords;
+        if (dernierePosition?.[0] === latitude && dernierePosition[1] === longitude) return;
+        dernierePosition = [latitude, longitude];
+        if (!positionAffichee) actualiser();
+    }, (erreur) => {
+        if (!active) return;
+        if (erreur.code === 1) signaler("Autorise la localisation dans le navigateur, puis réessaie.", true);
+        else signaler("En attente d’une position GPS…", false);
+    }, { enableHighAccuracy: true, timeout: 15000 });
+    const minuterie = setInterval(actualiser, periode * 1000);
+
+    return () => {
+        active = false;
+        navigator.geolocation.clearWatch(surveillance);
+        clearInterval(minuterie);
+    };
+}
+
+export function activerReperes(conteneur, afficher) {
     const formulaire = conteneur.querySelector("form");
     const champ = formulaire.querySelector("input");
     const statut = conteneur.querySelector("[data-statut-repere]");
     const choix = conteneur.querySelector("[data-choix-reperes]");
     const bouton = conteneur.querySelector("[data-suivre-position]");
-    const periode = Number(conteneur.dataset.periode) * 1000;
     let surveillance;
-    let minuterie;
     let recherche;
-    let dernierePosition;
-    let positionAffichee;
 
     function arreter() {
-        if (surveillance === undefined) return;
-        navigator.geolocation.clearWatch(surveillance);
-        clearInterval(minuterie);
-        surveillance = undefined;
+        if (!surveillance) return;
+        surveillance();
+        surveillance = null;
         bouton.setAttribute("aria-pressed", "false");
         bouton.textContent = "Ma position";
-        dernierePosition = positionAffichee = undefined;
         statut.textContent = "";
     }
 
@@ -141,55 +174,39 @@ export function activerReperes(conteneur, afficher, historique = null) {
         arreter();
         choix.hidden = true;
         statut.textContent = repere.libelle;
-        historique?.actualiserLien(repere.id);
-        afficher(repere, false);
+        afficher(repere);
     }
 
     if (champ) {
         const fermerSuggestions = activerSuggestions(formulaire);
-
-        async function rechercher(saisie, selection = null, adresse = null) {
+        formulaire.addEventListener("submit", async (evenement) => {
+            evenement.preventDefault();
+            const saisie = champ.value.trim();
+            if (!saisie) return;
             arreter();
             recherche?.abort();
             fermerSuggestions();
             choix.hidden = true;
-            const sansDestination = !saisie && !selection;
-            historique?.actualiserLien();
-            historique?.reinitialiser(sansDestination);
-            if (sansDestination) {
-                statut.textContent = "";
-                return;
-            }
 
             const controleur = new AbortController();
             recherche = controleur;
             const url = new URL(formulaire.dataset.reperes, document.baseURI);
-            if (saisie) url.searchParams.set("q", saisie);
-            if (selection) url.searchParams.set("selection", selection);
-            if (adresse) url.searchParams.set("adresse", adresse);
+            url.searchParams.set("q", saisie);
             statut.textContent = "Recherche du point de repère…";
             try {
                 const reponse = await fetch(url, { signal: controleur.signal });
                 if (!reponse.ok) throw new Error("Recherche indisponible");
                 const reperes = await reponse.json();
                 if (controleur.signal.aborted) return;
-                const repereChoisi = reperes.find((repere) => repere.id === selection);
-                if (repereChoisi || reperes.length === 1) {
-                    selectionner(repereChoisi || reperes[0]);
+                if (reperes.length === 1) {
+                    selectionner(reperes[0]);
                 } else if (reperes.length) {
                     choix.replaceChildren(...reperes.map((repere) => {
                         const ligne = document.createElement("li");
                         const option = document.createElement("button");
                         option.type = "button";
                         option.textContent = repere.libelle;
-                        option.addEventListener("click", () => {
-                            if (historique) {
-                                const url = new URL(location.href);
-                                url.searchParams.set("selection", repere.id);
-                                history.replaceState(history.state, "", url);
-                            }
-                            selectionner(repere);
-                        });
+                        option.addEventListener("click", () => selectionner(repere));
                         ligne.append(option);
                         return ligne;
                     }));
@@ -201,77 +218,28 @@ export function activerReperes(conteneur, afficher, historique = null) {
             } catch {
                 if (!controleur.signal.aborted) statut.textContent = "Recherche indisponible. Réessaie.";
             }
-        }
-
-        formulaire.addEventListener("submit", (evenement) => {
-            evenement.preventDefault();
-            const saisie = champ.value.trim().slice(0, champ.maxLength);
-            if (!saisie) return;
-
-            if (historique) {
-                const url = new URL(location.href);
-                const memeRecherche = url.searchParams.get("q") === saisie;
-                url.searchParams.set("q", saisie);
-                url.searchParams.delete("selection");
-                url.searchParams.delete("adresse");
-                if (!memeRecherche) history.pushState(history.state, "", url);
-                else if (url.href !== location.href) history.replaceState(history.state, "", url);
-            }
-            rechercher(saisie);
         });
-
-        if (historique) {
-            function restaurerRecherche() {
-                const parametres = new URLSearchParams(location.search);
-                champ.value = (parametres.get("q") ?? "").trim().slice(0, champ.maxLength);
-                rechercher(champ.value, parametres.get("selection"), parametres.get("adresse"));
-            }
-
-            window.addEventListener("popstate", restaurerRecherche);
-            window.addEventListener("pageshow", ({ persisted }) => {
-                if (persisted) restaurerRecherche();
-            });
-            restaurerRecherche();
-        }
-    }
-
-    function actualiserPosition() {
-        if (!dernierePosition || dernierePosition === positionAffichee) return;
-        positionAffichee = dernierePosition;
-        statut.textContent = "Suivi GPS actif";
-        afficher({ position: dernierePosition, libelle: "Votre position" }, true);
     }
 
     bouton.addEventListener("click", () => {
-        if (surveillance !== undefined) {
+        if (surveillance) {
             arreter();
-            return;
-        }
-        if (!window.isSecureContext || !navigator.geolocation) {
-            statut.textContent = "Ouvre le site en HTTPS ou sur localhost avec un navigateur qui permet la localisation.";
             return;
         }
         recherche?.abort();
         choix.hidden = true;
-        bouton.setAttribute("aria-pressed", "true");
-        bouton.textContent = "Arrêter le suivi GPS";
         statut.textContent = "Recherche de ta position…";
-        surveillance = navigator.geolocation.watchPosition(({ coords }) => {
-            if (surveillance === undefined) return;
-            const { latitude, longitude } = coords;
-            if (dernierePosition?.[0] === latitude && dernierePosition[1] === longitude) return;
-            dernierePosition = [latitude, longitude];
-            if (!positionAffichee) actualiserPosition();
-        }, (erreur) => {
-            if (surveillance === undefined) return;
-            if (erreur.code === 1) {
-                arreter();
-                statut.textContent = "Autorise la localisation dans le navigateur, puis réessaie.";
-            } else {
-                statut.textContent = "En attente d’une position GPS…";
-            }
-        }, { enableHighAccuracy: true, timeout: 15000 });
-        minuterie = setInterval(actualiserPosition, periode);
+        surveillance = suivrePosition(Number(conteneur.dataset.periode), (position) => {
+            statut.textContent = "Suivi GPS actif";
+            afficher({ position, libelle: "Votre position" });
+        }, (message, definitif) => {
+            if (definitif) arreter();
+            statut.textContent = message;
+        });
+        if (surveillance) {
+            bouton.setAttribute("aria-pressed", "true");
+            bouton.textContent = "Arrêter le suivi GPS";
+        }
     });
     window.addEventListener("pagehide", arreter);
 }

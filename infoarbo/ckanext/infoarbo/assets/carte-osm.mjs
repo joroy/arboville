@@ -1,4 +1,5 @@
-const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD").replace(/\p{M}/gu, "");
+export const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD")
+    .replace(/\p{M}/gu, "").replace(/[’‘]/g, "'").replace(/[‐‑–—]/g, "-");
 const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
 export const ZOOM_MAX = 22;

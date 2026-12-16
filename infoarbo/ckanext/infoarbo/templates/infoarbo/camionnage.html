@@ -1,0 +1,19 @@
+<div data-camionnage-panneau data-position="{{ lien('infoarbo.position_camionnage') }}" data-periode="{{ periode }}" hidden>
+    <div class="ia-terrain-actions">
+        <button class="ia-bouton ia-bouton-secondaire" type="button" data-suivre-transit aria-pressed="false">Suivre ma position</button>
+    </div>
+    <p class="ia-terrain-source" data-statut-gps role="status" hidden></p>
+    <p class="ia-terrain-source" data-statut-reseau role="status" hidden>Chargement incomplet des tronçons de camionnage.</p>
+    <div class="ia-carte-legende ia-legende-camionnage" data-legende-reseau role="group" aria-label="Légende du réseau de camionnage">
+        <span><i aria-hidden="true" style="--ia-teinte: #54de0c"></i> Transit permis</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #d0ee12"></i> Restreint</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #f8ad02"></i> Partiellement interdit</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #d01214"></i> Interdit sauf livraison locale</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #a812de"></i> Interdit en tout temps</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #a0a09e"></i> Non classifié</span>
+        <span><i aria-hidden="true" style="--ia-teinte: #070707"></i> Non applicable</span>
+    </div>
+    <p data-camionnage role="status"></p>
+    <p class="ia-terrain-source" data-adresse-indicative hidden></p>
+    <p class="ia-terrain-source">La signalisation en vigueur a préséance. <a href="https://donnees.artm.quebec/catalogue/dataset/camionnage-reglements">Source des zones de camionnage</a></p>
+</div>

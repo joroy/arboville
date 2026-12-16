@@ -1,5 +1,5 @@
-import { creerCarteOpenStreetMap, preparerFiltreArbres } from "./carte-osm.mjs";
-import { activerReperes } from "./recherche-terrain.mjs";
+import { creerCarteOpenStreetMap, normaliser, preparerFiltreArbres } from "./carte-osm.mjs";
+import { activerReperes, activerSuggestions } from "./recherche-terrain.mjs";
 
 const nombre = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat("fr-CA", { dateStyle: "medium", timeZone: "America/Toronto" });
@@ -202,6 +202,14 @@ function completerCarteArbres(section, donnees, quartiers) {
     const indicePrefere = arrondissements.findIndex((nom) => cle(nom) === prefere);
     if (prefere && indicePrefere >= 0) arrond.value = String(indicePrefere);
     const seuils = [dhpMin, dhpMax, anneeMin, anneeMax];
+    const lieux = [...new Set([...rues, ...(donnees.parcs || [])].filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, "fr"))
+        .map((nom) => ({ nom, cle: normaliser(nom) }));
+    activerSuggestions(section.querySelector("[data-filtre-lieu]"), () => actualiser(true), (saisie) => {
+        const cle = normaliser(saisie);
+        return lieux.filter((lieu) => lieu.cle.includes(cle)).slice(0, 8)
+            .map(({ nom }) => ({ valeur: nom, libelle: nom }));
+    });
 
     function actualiserVisibilite() {
         vue.afficher(retenus, afficher.checked);

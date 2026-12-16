@@ -56,12 +56,13 @@ function memesPositions(anciens, nouveaux) {
         position.every((valeur, axe) => valeur === nouveaux[index].position[axe]));
 }
 
-export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = null) {
+export function preparerCarteTerrain(conteneur, indicationTuiles) {
     const L = window.L;
     const panneau = conteneur.closest("[data-panneau-carte]");
     const afficherArbres = panneau.querySelector("[data-afficher-arbres]");
     let carte;
     let couches;
+    let carteVide = false;
     let source = [];
     let points = [];
     const reperes = [];
@@ -70,12 +71,13 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
 
     activerAgrandissementCarte(panneau);
     new ResizeObserver(() => carte?.invalidateSize()).observe(conteneur);
-    afficherArbres.addEventListener("change", () => actualiser(source, true));
+    afficherArbres.addEventListener("change", () => actualiser(source, true, carteVide));
 
-    function actualiser(nouveauxPoints, suivi = false) {
+    function actualiser(nouveauxPoints, suivi = false, montrerCarteVide = false) {
         const memeCadrage = memesPositions(source, nouveauxPoints);
         source = nouveauxPoints;
-        panneau.hidden = source.length === 0 && !vueInitiale;
+        carteVide = montrerCarteVide;
+        panneau.hidden = source.length === 0 && !carteVide;
         if (panneau.hidden) {
             carte?.remove();
             carte = null;
@@ -98,14 +100,13 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
                 placer();
                 conteneur.classList.remove("ia-carte-zoom-en-cours");
             });
-            if (vueInitiale) carte.setView(vueInitiale, 12);
         }
 
         const visibles = afficherArbres.checked ? source : source.filter(({ arbre }) => !arbre);
         const memesReperes = memeCadrage && memesPositions(points, visibles) && points.every(({ url, voisin }, index) =>
             url === visibles[index].url && voisin === visibles[index].voisin);
         points = visibles;
-        if (memesReperes) {
+        if (memesReperes && !nouvelleCarte) {
             for (const [index, point] of points.entries()) {
                 const { marqueur, lien, trait, texte } = reperes[index];
                 const style = styleRepere(point);
@@ -127,9 +128,9 @@ export function preparerCarteTerrain(conteneur, indicationTuiles, vueInitiale = 
         couches.clearLayers();
         reperes.length = 0;
         etiquettes.length = 0;
-        if (!memeCadrage && (!suivi || nouvelleCarte)) {
+        if (nouvelleCarte || (!memeCadrage && !suivi)) {
             if (source.length === 0) {
-                carte.setView(vueInitiale, 12);
+                carte.setView([45.51, -73.62], 12);
             } else if (source.length === 1) {
                 carte.setView(source[0].position, 19);
             } else {

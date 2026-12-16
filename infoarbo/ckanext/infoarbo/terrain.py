@@ -1,6 +1,7 @@
 from contextlib import closing, contextmanager, nullcontext
 import csv
 from datetime import datetime, timezone
+from difflib import SequenceMatcher
 from fcntl import LOCK_EX, LOCK_NB, flock
 from functools import lru_cache
 from itertools import chain
@@ -175,12 +176,15 @@ def ouvrir_index(chemin):
 
 
 def adresses_exactes(base, numero, rue, adresse_prioritaire=None):
-    numero = cle_civique(numero)
+    return adresses_civiques(base, cle_civique(numero), "cle_rue = :rue", {"rue": cle_rue(rue)}, adresse_prioritaire)
+
+
+def adresses_civiques(base, numero, filtre_rue, parametres, adresse_prioritaire):
     return base.execute(f"""
         SELECT rowid AS id, civique, rue, latitude, longitude FROM adresses
-        WHERE cle_rue = :rue AND ({CIVIQUE_OFFICIEL})
+        WHERE ({filtre_rue}) AND ({CIVIQUE_OFFICIEL})
         ORDER BY (rowid IS NOT :priorite), rue, civique, id LIMIT :limite
-    """, {"rue": cle_rue(rue), "numero": numero, "rang": rang_civique(numero) if numero.isdecimal() else None,
+    """, {**parametres, "numero": numero, "rang": rang_civique(numero) if numero.isdecimal() else None,
           "limite": MAX_RESULTATS, "priorite": adresse_prioritaire}).fetchall()
 
 
@@ -192,11 +196,13 @@ def suggerer_emplacements(base, prefixe):
     return [{"valeur": ligne["numero"], "libelle": f"Emplacement nº {ligne['numero']}"} for ligne in lignes]
 
 
-def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False):
+def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False, rue_exacte=False):
     filtre_rue = "cle_rue >= :rue AND cle_rue < :fin_rue" if rue else "cle_rue <> ''"
-    filtre_civique = "cle_debut >= :numero AND cle_debut < :fin_numero"
+    if rue_exacte:
+        filtre_rue = "cle_rue = :rue"
+    filtre_civique = "cle_debut <> '' AND cle_debut >= :numero AND cle_debut < :fin_numero"
     civique = "cle_debut"
-    if rue:
+    if rue and numero:
         filtre_civique = f"({filtre_civique}) OR ({CIVIQUE_OFFICIEL})"
         civique = f"CASE WHEN {CIVIQUE_OFFICIEL} THEN :numero ELSE cle_debut END"
 
@@ -210,7 +216,7 @@ def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False)
             SELECT DISTINCT arbre.cle_civique, arbre.rue, 1
             FROM arbres AS arbre
             WHERE NOT :officielles_seulement AND {filtre_rue}
-                AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
+                AND arbre.cle_civique <> '' AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
                 AND NOT EXISTS (
                     SELECT 1 FROM officielles
                     WHERE officielles.numero = arbre.cle_civique AND officielles.cle_rue = arbre.cle_rue
@@ -222,6 +228,61 @@ def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False)
           "rang": rang_civique(numero) if numero.isdecimal() else None, "limite": limite,
           "officielles_seulement": officielles_seulement}).fetchall()
     return [{"valeur": ligne["adresse"], "libelle": ligne["adresse"]} for ligne in lignes]
+
+
+@lru_cache(maxsize=8)
+def cles_rues(chemin, identite, officielles_seulement):
+    with ouvrir_index(chemin) as base:
+        requete = "SELECT DISTINCT cle_rue FROM adresses WHERE cle_rue <> ''"
+        if not officielles_seulement:
+            requete += " UNION SELECT DISTINCT cle_rue FROM arbres WHERE cle_rue <> ''"
+        return tuple(ligne[0] for ligne in base.execute(requete))
+
+
+def rues_approximatives(chemin, rue, officielles_seulement):
+    statut = chemin.stat()
+    identite = (statut.st_ino, statut.st_mtime_ns, statut.st_size)
+    correspondances = []
+    for cle in cles_rues(chemin, identite, officielles_seulement):
+        if len(cle) < len(rue) - 1 or cle.startswith(rue):
+            continue
+        fragments = [cle[mot.start():] for mot in re.finditer(r"\S+", cle)]
+        scores = (SequenceMatcher(None, rue, fragment[:len(rue) + ecart]).ratio()
+                  for fragment in fragments if len(fragment) >= len(rue) - 1 for ecart in (-1, 0, 1))
+        score = max(scores, default=0)
+        if score >= 0.8:
+            correspondances.append((score, cle))
+    return [cle for _, cle in sorted(correspondances, key=lambda paire: (-paire[0], paire[1]))[:MAX_SUGGESTIONS]]
+
+
+def rechercher_civique(chemin, base, numero, rue, adresse_prioritaire=None, *, officielles_seulement=False):
+    numero, cle = cle_civique(numero), cle_rue(rue)
+
+    def correspondances(filtre_rue, parametres):
+        adresses = adresses_civiques(base, numero, filtre_rue, parametres, adresse_prioritaire)
+        arbres = []
+        if not officielles_seulement:
+            arbres = base.execute(f"""
+                SELECT rowid AS id, * FROM arbres
+                WHERE ({filtre_rue}) AND cle_civique = :numero ORDER BY id LIMIT :limite
+            """, {**parametres, "numero": numero, "limite": MAX_RESULTATS + 1}).fetchall()
+        return arbres, adresses
+
+    if not numero or not cle:
+        return [], []
+    arbres, adresses = correspondances("cle_rue = :rue", {"rue": cle})
+    if arbres or adresses or len(cle) < 2:
+        return arbres, adresses
+    arbres, adresses = correspondances("cle_rue >= :rue AND cle_rue < :fin_rue", {"rue": cle, "fin_rue": cle + "\uffff"})
+    if arbres or adresses or len(cle) < 4:
+        return arbres, adresses
+
+    cles = rues_approximatives(chemin, cle, officielles_seulement)
+    if not cles:
+        return [], []
+    parametres = {f"rue{i}": candidate for i, candidate in enumerate(cles)}
+    variables = ", ".join(f":{nom}" for nom in parametres)
+    return correspondances(f"cle_rue IN ({variables})", parametres)
 
 
 def suggerer(chemin, recherche, *, officielles_seulement=False):
@@ -242,13 +303,19 @@ def suggerer(chemin, recherche, *, officielles_seulement=False):
         return adresses + emplacements[:MAX_SUGGESTIONS - len(adresses)]
 
     adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
-    if not adresse:
-        return []
-    numero, rue = cle_civique(adresse[1]), cle_rue(adresse[2])
-    if not numero or len(rue) < 2:
+    numero, rue = (cle_civique(adresse[1]), cle_rue(adresse[2])) if adresse else ("", cle_rue(recherche))
+    if (adresse and not numero) or recherche.startswith("#") or len(rue) < 2 or not re.search("[a-z]", rue):
         return []
     with ouvrir_index(chemin) as base:
-        return suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS, officielles_seulement=officielles_seulement)
+        options = suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS, officielles_seulement=officielles_seulement)
+        if options or len(rue) < 4:
+            return options
+        for cle in rues_approximatives(chemin, rue, officielles_seulement):
+            options.extend(suggerer_adresses(base, numero, cle, MAX_SUGGESTIONS - len(options),
+                                             officielles_seulement=officielles_seulement, rue_exacte=True))
+            if len(options) == MAX_SUGGESTIONS:
+                break
+        return options
 
 
 def facteur_longitude(latitude):
@@ -320,14 +387,10 @@ def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=A
             """, (str(int(correspondance[1])), MAX_RESULTATS + 1)).fetchall()
         else:
             adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
-            if adresse and cle_rue(adresse[2]):
-                numero, rue = adresse.groups()
-                arbres = base.execute("""
-                    SELECT rowid AS id, * FROM arbres
-                    WHERE cle_rue = ? AND cle_civique = ? ORDER BY id LIMIT ?
-                """, (cle_rue(rue), cle_civique(numero), MAX_RESULTATS + 1)).fetchall()
+            if adresse:
                 choix_adresse = re.fullmatch(r"adresse:([0-9]{1,19})", selection)
-                adresses = adresses_exactes(base, numero, rue, choix_adresse[1] if choix_adresse else adresse_id)
+                arbres, adresses = rechercher_civique(chemin, base, *adresse.groups(),
+                                                       choix_adresse[1] if choix_adresse else adresse_id)
         adresse_choisie = next((adresse for adresse in adresses if f"adresse:{adresse['id']}" == selection), None)
         adresse_reference = adresse_choisie or next((adresse for adresse in adresses if adresse["id"] == adresse_id), None)
         if adresse_reference is None and len(adresses) == 1:
@@ -344,7 +407,7 @@ def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=A
         arbre_auto = arbre_choisi is None and bool(voisins)
         if arbre_auto:
             arbre_choisi = voisins[0]
-        elif arbre_choisi is None and len(arbres) == 1 and adresse_choisie is None:
+        elif arbre_choisi is None and len(arbres) == 1 and len(adresses) <= 1 and adresse_choisie is None:
             arbre_choisi = arbres_exacts[0]
 
         lieu = arbre_choisi
@@ -368,17 +431,18 @@ def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=A
                 "proximite": proximite, "limite": len(arbres) > MAX_RESULTATS}
 
 
-def origine_routiere(chemin, adresse):
+def resoudre_adresse_depart(chemin, adresse):
     correspondance = ADRESSE_CIVIQUE.fullmatch(adresse)
     if chemin and correspondance:
         numero, rue = correspondance.groups()
         with ouvrir_index(chemin) as base:
-            adresses = adresses_exactes(base, numero, rue)
+            _, adresses = rechercher_civique(chemin, base, numero, rue, officielles_seulement=True)
         cle = cle_rue_complete(rue)
         correspondances = [lieu for lieu in adresses if cle_rue_complete(lieu["rue"]) == cle]
-        points = {(lieu["latitude"], lieu["longitude"]) for lieu in correspondances or adresses}
+        candidats = correspondances or adresses
+        points = {(lieu["latitude"], lieu["longitude"]) for lieu in candidats}
         if len(points) == 1:
-            return points.pop()
+            return f"{cle_civique(numero)} {candidats[0]['rue']}", points.pop()
     return None
 
 

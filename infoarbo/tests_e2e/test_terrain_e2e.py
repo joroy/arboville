@@ -62,7 +62,8 @@ def base_url(tmp_path_factory):
         "12,12,X,rue,de l',Église,45.4590,-73.57002\n"
         "14,14,X,rue,de l',Église,45.4593,-73.57002\n"
         "14,14,X,place,de l',Église,45.496,-73.611\n"
-        "42,42,X,avenue,du,Parc,45.49,-73.60\n",
+        "42,42,X,avenue,du,Parc,45.49,-73.60\n"
+        "5085,5085,X,chemin,de la,Côte-Saint-Antoine,45.478894,-73.610623\n",
         encoding="utf-8",
     )
     (donnees / "camion_zones.geojson").write_text(json.dumps({
@@ -337,120 +338,143 @@ def test_transit_suit_le_gps_et_accepte_une_destination(page):
     page.context.grant_permissions(["geolocation"])
     page.context.set_geolocation({"latitude": 45.4593, "longitude": -73.57002})
     page.goto("/infoarbo/")
-    expect(page.get_by_role("link", name="Options", exact=True)).to_have_count(1)
-    page.get_by_role("link", name="Options").click()
+    page.get_by_role("link", name="Options", exact=True).click()
     depart = page.get_by_role("combobox", name="Adresse de départ en mode terrain")
-    depart.fill("14 rue de l'ég")
+    depart.fill("14 rue de l'eglsie")
     page.get_by_role("option", name="14 rue de l'Église", exact=True).click()
     expect(depart).to_have_value("14 rue de l'Église")
-    expect(page.get_by_role("button", name="Enregistrer")).to_be_visible()
-    assert urlsplit(page.url).query == ""
-    periode = page.get_by_label("Période de mise à jour GPS (secondes)")
-    expect(periode).to_have_value("10")
-    periode.fill("1")
-    nombre = page.get_by_label("Nombre maximal d’arbres en modes terrain et transit")
-    expect(nombre).to_have_value("10")
-    nombre.fill("3")
-    page.get_by_label("Arrondissement préféré").select_option("VER")
+    page.get_by_label("Période de mise à jour GPS (secondes)").fill("1")
+    page.get_by_label("Nombre maximal d’arbres sur la carte du mode terrain").fill("3")
     page.get_by_role("button", name="Enregistrer").click()
     expect(page.get_by_role("status")).to_have_text("Options enregistrées.")
-    page.get_by_role("link", name="Mode transit").click()
-    expect(page.get_by_label("Arrondissement des arbres")).to_have_count(0)
-    page.get_by_role("button", name="Ma position").click()
-    expect(page.locator("[data-camionnage]")).to_contain_text("Zone interdite au transit des camions")
-    assert urlsplit(page.url).query == ""
-    expect(page.locator("[data-adresse-indicative]")).to_be_visible()
-    carte = page.get_by_role("region", name="Carte OpenStreetMap du mode transit")
+    page.get_by_role("link", name="Mode terrain", exact=True).click()
+    transit = page.get_by_role("button", name="Mode transit", exact=True)
+    statut = page.locator("[data-camionnage]")
+    adresse = page.locator("[data-adresse-indicative]")
+    transit.click()
+    expect(transit).to_have_attribute("aria-pressed", "true")
+    expect(statut).to_contain_text("Votre position · Zone interdite au transit des camions")
+    assert parse_qs(urlsplit(page.url).query) == {"camionnage": ["1"]}
+    expect(adresse).to_be_visible()
+    indication = adresse.text_content()
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
     expect(carte.get_by_role("link", name="ACSA (32 cm)")).to_be_visible()
     expect(carte.locator(".ia-terrain-etiquette a")).to_have_count(3)
 
+    with page.expect_response(lambda reponse: reponse.url.endswith("/terrain/camionnage")
+                              and reponse.request.post_data_json["longitude"] == -73.57003):
+        page.context.set_geolocation({"latitude": 45.4593, "longitude": -73.57003})
+    expect(adresse).to_have_text(indication)
     page.context.set_geolocation({"latitude": 45.44, "longitude": -73.65})
-    expect(page.locator("[data-camionnage]")).to_contain_text("Hors des zones d’interdiction cartographiées")
-    expect(page.locator("[data-adresse-indicative]")).to_be_hidden()
+    expect(statut).to_contain_text("Hors des zones d’interdiction cartographiées")
+    expect(adresse).to_be_hidden()
     expect(carte.get_by_role("link", name="QURU (44 cm)")).to_be_visible()
 
     page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l’ég")
     page.get_by_role("option", name="14 rue de l'Église").click()
-    expect(page.locator("[data-camionnage]")).to_contain_text("Destination · Zone interdite")
-    assert parse_qs(urlsplit(page.url).query) == {"q": ["14 rue de l'Église"]}
-    expect(page.get_by_role("button", name="Ma position")).to_have_attribute("aria-pressed", "false")
-    page.get_by_role("link", name="Mode terrain", exact=True).click()
-    expect(page.get_by_role("heading", name="Mode terrain")).to_be_visible()
-    expect(page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")).to_have_value("14 rue de l'Église")
-    expect(page.get_by_text("Coordonnées de l’adresse · 45.459300, -73.570020")).to_be_visible()
-    carte_terrain = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
-    expect(carte_terrain.locator(".ia-terrain-etiquette a")).to_have_count(3)
+    page.get_by_role("link", name="14 rue de l'Église", exact=True).click()
+    expect(statut).to_contain_text("Destination · Zone interdite")
+    expect(adresse).to_be_visible()
+    expect(carte.locator(".ia-terrain-etiquette a")).to_have_count(3)
     expect(page.get_by_role("region", name="Distance routière estimée")).to_contain_text("14 rue de l'Église")
+    expect(page.get_by_role("button", name="Suivre ma position")).to_have_attribute("aria-pressed", "false")
 
 
 def test_transit_restaure_la_recherche_dans_l_historique(page):
-    page.goto("/infoarbo/transit")
+    page.goto("/infoarbo/transit?q=12+rue+de+l%27%C3%89glise")
     champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
-    centrer = page.get_by_role("button", name="Centrer")
+    rechercher = page.get_by_role("button", name="Rechercher")
     statut = page.locator("[data-camionnage]")
     adresse = "12 rue de l'Église"
-    arbre = page.get_by_role("link", name="QURU (44 cm)")
+    arbre = page.get_by_role("heading", name="Chêne rouge · nº 42")
 
-    champ.fill(adresse)
-    centrer.click()
+    expect(champ).to_have_value(adresse)
     expect(statut).to_contain_text("Destination · Zone interdite")
-    assert parse_qs(urlsplit(page.url).query) == {"q": [adresse]}
-    longueur = page.evaluate("history.length")
-    centrer.click()
-    expect(statut).to_contain_text("Destination · Zone interdite")
-    assert page.evaluate("history.length") == longueur
+    assert urlsplit(page.url).path == "/infoarbo/terrain"
+    assert parse_qs(urlsplit(page.url).query) == {"q": [adresse], "camionnage": ["1"]}
 
     champ.fill("#42")
-    centrer.click()
-    assert parse_qs(urlsplit(page.url).query) == {"q": ["#42"]}
-    page.get_by_role("button", name="Chêne rouge · nº 42").click()
+    rechercher.click()
+    page.get_by_role("link", name="Chêne rouge · nº 42").click()
     expect(arbre).to_be_visible()
     destination = page.url
-    assert parse_qs(urlsplit(destination).query)["selection"]
 
+    page.go_back()
+    expect(champ).to_have_value("#42")
+    expect(page.get_by_role("heading", name="Carte des résultats")).to_be_visible()
     page.go_back()
     expect(champ).to_have_value(adresse)
     expect(statut).to_contain_text("Destination · Zone interdite")
-    page.go_back()
-    expect(champ).to_have_value("")
-    expect(statut).to_contain_text("Choisis une destination")
-    expect(page.locator(".ia-terrain-etiquette")).to_have_count(0)
 
     page.go_forward()
-    expect(statut).to_contain_text("Destination · Zone interdite")
     page.go_forward()
     expect(page).to_have_url(destination)
-    expect(champ).to_have_value("#42")
     expect(arbre).to_be_visible()
-
-    page.get_by_role("link", name="Info Arbo Montréal", exact=True).click()
-    page.go_back()
-    expect(page).to_have_url(destination)
-    expect(arbre).to_be_visible()
-
     page.reload()
-    expect(champ).to_have_value("#42")
     expect(arbre).to_be_visible()
+    transit = page.get_by_role("button", name="Mode transit", exact=True)
+    expect(transit).to_have_attribute("aria-pressed", "true")
+    expect(transit.get_by_text("actif ✓")).to_be_visible()
 
 
-def test_changement_de_mode_conserve_l_arbre_choisi_sur_la_carte_terrain(page):
+def test_bouton_transit_conserve_la_destination_si_le_gps_est_refuse(page):
+    page.add_init_script("""navigator.geolocation.watchPosition = (succes, erreur) => {
+        setTimeout(() => erreur({code: 1}), 0);
+        return 1;
+    };""")
     q = "14 rue de l'Église"
     page.goto("/infoarbo/terrain?q=14+rue+de+l%27%C3%89glise")
     champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
     page.get_by_role("link", name=q, exact=True).click()
     page.get_by_role("link", name="ACSA (35 cm)", exact=True).click()
-    expect(page.get_by_role("heading", name="Érable argenté · nº 535")).to_be_visible()
+    arbre = page.get_by_role("heading", name="Érable argenté · nº 535")
+    expect(arbre).to_be_visible()
     parametres = parse_qs(urlsplit(page.url).query)
-    assert parametres["q"] == [q]
 
-    page.get_by_role("link", name="Mode transit", exact=True).click()
+    transit = page.get_by_role("button", name="Mode transit", exact=True)
+    etat = transit.get_by_text("actif ✓")
+    expect(etat).to_be_hidden()
+    expect(transit).to_have_css("background-color", "rgb(255, 255, 255)")
+    transit.click()
+    expect(etat).to_be_visible()
+    expect(transit).to_have_css("background-color", "rgb(0, 94, 184)")
     expect(champ).to_have_value(q)
-    expect(page.locator("[data-statut-repere]")).to_contain_text("Érable argenté · nº 535")
+    expect(arbre).to_be_visible()
+    expect(page.locator("[data-statut-gps]")).to_contain_text("Autorise la localisation")
+    expect(page.locator("[data-camionnage]")).to_contain_text("Destination · Zone interdite")
+    assert parse_qs(urlsplit(page.url).query) == {**parametres, "camionnage": ["1"]}
+
+    transit.click()
+    expect(etat).to_be_hidden()
+    expect(transit).to_have_css("background-color", "rgb(255, 255, 255)")
+    expect(arbre).to_be_visible()
     assert parse_qs(urlsplit(page.url).query) == parametres
 
-    page.get_by_role("link", name="Mode terrain", exact=True).click()
-    expect(champ).to_have_value(q)
-    expect(page.get_by_role("heading", name="Érable argenté · nº 535")).to_be_visible()
+
+def test_carte_propose_les_rues_et_filtre_apres_selection(page):
+    page.goto("/infoarbo/cartes")
+    page.get_by_label("Minimum", exact=True).fill("")
+    lieu = page.get_by_role("combobox", name="Rue ou parc")
+    lieu.fill("eglise")
+    proposition = page.get_by_role("option", name="Rue de l’Église", exact=True)
+    expect(proposition).to_be_visible()
+    lieu.press("ArrowDown")
+    lieu.press("Enter")
+    expect(lieu).to_have_value("Rue de l’Église")
+    expect(page.locator("#arbres-par-rue [role=status]").first).to_contain_text("1 arbres affichés")
+
+
+@pytest.mark.parametrize("mode", ("terrain", "cartes"))
+def test_recherche_adresse_abregee_sans_choisir_de_suggestion(page, mode):
+    page.goto(f"/infoarbo/{mode}")
+    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ.fill("5085 cote")
+    champ.press("Enter")
+    adresse = "5085 chemin de la Côte-Saint-Antoine"
+    if mode == "terrain":
+        expect(page.get_by_role("heading", name=adresse, exact=True)).to_be_visible()
+    else:
+        expect(page.locator("[data-statut-repere]")).to_have_text(adresse)
 
 
 @pytest.mark.parametrize("page_interne", ("terrain", "transit", "cartes"))
@@ -463,7 +487,7 @@ def test_options_accessibles_depuis_l_accueil(page, page_interne):
 
 
 @pytest.mark.parametrize(("mode", "carte_id"), (
-    ("terrain", "carte-terrain"), ("transit", "carte-transit"), ("cartes", "carte-osm-arbres"),
+    ("terrain", "carte-terrain"), ("cartes", "carte-osm-arbres"),
 ))
 def test_zoom_openstreetmap_a_la_molette(page, mode, carte_id):
     url = f"/infoarbo/{mode}"
@@ -472,13 +496,8 @@ def test_zoom_openstreetmap_a_la_molette(page, mode, carte_id):
     page.goto(url)
     carte = page.locator(f"#{carte_id}")
     tuile = carte.locator("img.leaflet-tile-loaded[src^='https://tile.openstreetmap.org/']").first
-    if mode == "transit":
-        expect(page.locator("[data-camionnage]")).to_contain_text("Destination")
-        expect(carte.locator("img.leaflet-tile-loaded[src^='https://tile.openstreetmap.org/19/']").first).to_be_attached()
-        niveau = 19
-    else:
-        expect(tuile).to_be_attached()
-        niveau = int(tuile.get_attribute("src").split("/")[3])
+    expect(tuile).to_be_attached()
+    niveau = int(tuile.get_attribute("src").split("/")[3])
     carte.hover()
     with page.expect_request(lambda requete: requete.url.startswith("https://tile.openstreetmap.org/")
                              and int(requete.url.split("/")[3]) < niveau):
@@ -500,8 +519,8 @@ def ecarter_deux_doigts(page, carte):
 @pytest.mark.browser_context_args(viewport={"width": 390, "height": 860}, has_touch=True)
 @pytest.mark.only_browser("chromium")
 def test_zoom_openstreetmap_au_pincement(page):
-    page.goto("/infoarbo/transit")
-    carte = page.locator("#carte-transit")
+    page.goto("/infoarbo/terrain?camionnage=1")
+    carte = page.locator("#carte-terrain")
     expect(carte.locator("img.leaflet-tile-loaded[src^='https://tile.openstreetmap.org/12/']").first).to_be_attached()
     carte.scroll_into_view_if_needed()
     with page.expect_request(lambda requete: requete.url.startswith("https://tile.openstreetmap.org/")
@@ -531,53 +550,42 @@ def test_zoom_canopee_sans_bouton(page, geste):
 
 
 @pytest.mark.parametrize("reseau_disponible", (True, False))
-def test_transit_affiche_le_reseau_et_les_zones_independamment(page, reseau_disponible):
+def test_transit_affiche_le_reseau_filaire(page, reseau_disponible):
     service = "https://ws.mapserver.transports.gouv.qc.ca/swtq?*"
     if not reseau_disponible:
         page.route(service, lambda route: route.fulfill(status=503))
     with page.expect_request(service) as requete:
-        page.goto("/infoarbo/transit")
+        page.goto("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise&camionnage=1")
     parametres = parse_qs(urlsplit(requete.value.url).query)
     assert parametres["layers"] == ["aq_camion"]
     assert parametres["crs"] == ["EPSG:3857"]
 
-    carte = page.get_by_role("region", name="Carte OpenStreetMap du mode transit")
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
     tuiles = carte.locator(".leaflet-reseau-camionnage-pane img.leaflet-tile-loaded")
-    polygones = carte.locator(".leaflet-zones-camionnage-pane path")
     indication = page.locator("[data-statut-reseau]")
     legende = page.get_by_role("group", name="Légende du réseau de camionnage")
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("12 rue de l'Église")
-    page.get_by_role("button", name="Centrer").click()
     expect(page.locator("[data-camionnage]")).to_contain_text("Destination · Zone interdite")
     expect(legende.get_by_text("Interdit en tout temps", exact=True)).to_be_visible()
-    expect(polygones.first).to_be_visible()
+    expect(carte.locator(".leaflet-zones-camionnage-pane")).to_have_count(0)
     if reseau_disponible:
         expect(tuiles.first).to_be_visible()
         expect(indication).to_be_hidden()
         with page.expect_request(service) as apres_zoom:
-            carte.get_by_role("button", name="Zoom avant").click()
+            carte.get_by_role("button", name="Zoom arrière").click()
         assert parse_qs(urlsplit(apres_zoom.value.url).query)["bbox"] != parametres["bbox"]
     else:
         expect(indication).to_be_visible()
 
-    reseau = page.get_by_role("checkbox", name="Réseau de camionnage")
-    reseau.uncheck()
+    page.get_by_role("button", name="Mode transit", exact=True).click()
     expect(tuiles).to_have_count(0)
     expect(legende).to_be_hidden()
     expect(indication).to_be_hidden()
-    expect(polygones.first).to_be_visible()
-    page.get_by_role("checkbox", name="Zones d’interdiction").uncheck()
-    expect(polygones).to_have_count(0)
-    reseau.check()
-    expect(legende).to_be_visible()
-    if reseau_disponible:
-        expect(tuiles.first).to_be_visible()
-    expect(polygones).to_have_count(0)
+    expect(carte).to_be_visible()
 
 
 @pytest.mark.parametrize("largeur", (390, 1280))
 @pytest.mark.parametrize(("mode", "identifiant"), (
-    ("terrain", "carte-terrain"), ("transit", "carte-transit"), ("cartes", "carte-osm-arbres"),
+    ("terrain", "carte-terrain"), ("cartes", "carte-osm-arbres"),
 ))
 def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
     page.set_viewport_size({"width": largeur, "height": 860})

@@ -35,7 +35,11 @@
             <div class="ia-carte-controles">
                 <label>Arrondissement <select data-arrond><option value="">Tous</option></select></label>
                 <label>Essence <select data-essence><option value="">Toutes</option></select></label>
-                <label>Rue ou parc <input data-lieu type="search" autocomplete="off"></label>
+                <div class="ia-terrain-saisie" data-filtre-lieu>
+                    <label for="carte-lieu">Rue ou parc</label>
+                    <input id="carte-lieu" data-lieu type="search" autocomplete="off">
+                    <ul id="carte-lieu-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions de rues et de parcs" hidden></ul>
+                </div>
                 <label>Arbres remarquables
                     <select data-remarquable>
                         <option value="">Tous les arbres</option>

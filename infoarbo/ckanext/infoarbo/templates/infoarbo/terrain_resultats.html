@@ -10,14 +10,14 @@
 
 {% macro resultat_arbre(arbre) %}
 <li>
-    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine) }}#destination" data-selection-terrain{% if vue.arbre and vue.arbre.id == arbre.id %} aria-current="true"{% endif %}>
+    <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection=vue.empreinte ~ ':' ~ arbre.id, adresse=vue.adresse_voisine, camionnage=camionnage_actif) }}#destination" data-selection-terrain{% if vue.arbre and vue.arbre.id == arbre.id %} aria-current="true"{% endif %}>
         {{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
     </a>{% if arbre.dhp %} (DHP - {{ arbre.dhp.removesuffix('.0') | replace('.', ',') }} cm){% endif %}
     <span>{{ adresse(arbre) or arbre.parc }}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}{% if arbre.type_releve in ('R', 'H') %} · {{ 'Arbre de rue' if arbre.type_releve == 'R' else 'Arbre hors rue' }}{% endif %}</span>
 </li>
 {% endmacro %}
 
-<div data-terrain-contenu data-lien-transit="{{ lien_transit }}">
+<div data-terrain-contenu data-position-destination='{{ position_destination | tojson }}'>
     {% if not disponible %}
     <p>La recherche sera disponible après la prochaine publication du relevé arboricole.</p>
     {% else %}
@@ -31,7 +31,7 @@
             {% for arbre in vue.arbres %}{{ resultat_arbre(arbre) }}{% endfor %}
             {% for lieu in vue.adresses %}
             <li>
-                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ lieu.id) }}#destination">{{ adresse(lieu) }}</a>
+                <a href="{{ lien('infoarbo.mode_terrain', q=recherche, selection='adresse:' ~ lieu.id, camionnage=camionnage_actif) }}#destination" data-selection-terrain>{{ adresse(lieu) }}</a>
                 <span>Adresse officielle</span>
             </li>
             {% endfor %}
@@ -82,6 +82,7 @@
                 <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
             </div>
         </div>
+        {% include 'infoarbo/camionnage.html' %}
         <div data-terrain-zone="arbre">
         {% if arbre %}
         <dl class="ia-terrain-details">

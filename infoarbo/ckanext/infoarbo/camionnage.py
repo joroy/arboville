@@ -6,7 +6,7 @@ from pyproj import CRS, Transformer
 from pyproj.exceptions import ProjError
 from shapely import make_valid, prepare, transform
 from shapely.errors import ShapelyError
-from shapely.geometry import Point, mapping, shape
+from shapely.geometry import Point, shape
 
 FICHIER_ZONES = "camion_zones.geojson"
 
@@ -45,13 +45,6 @@ def lire_zones(chemin, modification, taille):
             prepare(polygone)
             zones.append(polygone)
     return tuple(zones)
-
-
-def geojson(zones):
-    return {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "id": i, "geometry": mapping(zone), "properties": {}}
-        for i, zone in enumerate(zones, start=1)
-    ]}
 
 
 def indication(base, zones, position, zone_precedente):

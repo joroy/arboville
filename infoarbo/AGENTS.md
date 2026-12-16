@@ -91,19 +91,22 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Pour « Votre position », trouve le point de référence le plus proche dans
   l’index SQLite à 300 m ou moins et privilégie l’adresse en cas d’égalité.
   Garde les coordonnées transmises par le navigateur hors des URL.
-- Pour le mode transit, utilise les polygones officiels des zones de camionnage.
-  Une adresse indicative doit se trouver à l’intérieur de la zone détectée.
+- Le bouton « Mode transit » du mode terrain active par défaut le suivi GPS
+  et le réseau filaire. Utilise les polygones officiels des zones de camionnage
+  côté serveur. Une adresse indicative doit se trouver à l’intérieur de la zone détectée.
   Distingue une position hors des zones cartographiées des données indisponibles.
   Affiche le réseau filaire du MTMD par le service WMS `aq_camion` avec sa
-  légende. Conserve les polygones municipaux pour déterminer la zone du point.
-  Utilise la même sélection par distance et la même limite qu’en mode terrain.
+  légende. Applique le rayon et la limite du mode terrain aux arbres voisins du GPS.
   Conserve la recherche et le choix parmi plusieurs résultats dans l’URL. Garde
-  les coordonnées GPS hors de l’URL.
-  Entre les modes terrain et transit, transmets la recherche et la destination
-  sélectionnée. Le lien vers les options se trouve sur l’accueil.
-- Sur les trois cartes Leaflet, conserve le cadrage lors de l’agrandissement
+  les coordonnées GPS hors de l’URL. Le lien vers les options se trouve sur l’accueil.
+- Sur les cartes Leaflet, conserve le cadrage lors de l’agrandissement
   et masque ensemble les arbres, leurs annotations et leurs traits.
   Prends en charge le zoom à la molette et par pincement sur les cartes.
+- Dans les suggestions et la recherche d’adresses, privilégie les préfixes
+  exacts avant les correspondances approximatives. Lors d’une recherche civique,
+  conserve le numéro saisi et affiche les résultats ambigus pour que l’utilisateur
+  puisse choisir. Le filtre « Rue ou parc » propose les noms figurant dans la carte
+  des arbres publics.
 
 ## Commandes de travail
 

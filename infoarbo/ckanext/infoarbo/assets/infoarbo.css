@@ -932,6 +932,12 @@
     color: var(--ia-rouge);
 }
 
+.ia-terrain button[data-mode-transit][aria-pressed="true"] {
+    border-color: #005eb8;
+    background: #005eb8;
+    color: #fff;
+}
+
 .ia-terrain button[data-position-terrain]:disabled {
     cursor: wait;
     opacity: 0.7;
@@ -991,17 +997,6 @@
 .ia-terrain-carte {
     isolation: isolate;
     height: clamp(15rem, 40vh, 25rem);
-}
-
-.ia-couches-camionnage {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem 1rem;
-    margin-top: 0.6rem;
-}
-
-.ia-legende-camionnage[hidden] {
-    display: none;
 }
 
 .ia-legende-camionnage i {

@@ -51,6 +51,8 @@ def portail_terrain(tmp_path):
         "14,18,X,rue,de l',Église,45.4592,-73.57\n"
         "500,500,X,avenue,du,Parc,45.49,-73.60\n"
         "700,700,X,avenue,du,Parc,45.486,-73.595\n"
+        "5085,5085,X,chemin,de la,Côte-Saint-Antoine,45.478894,-73.610623\n"
+        "5085,5085,X,chemin,de la,Corniche,45.49,-73.62\n"
         + "".join(f"{numero},{numero},X,avenue,du,Parc,45.49,-73.60\n" for numero in (42, 420, 421, 422, 423)),
         encoding="utf-8",
     )
@@ -80,6 +82,38 @@ def test_recherche_terrain(portail_terrain, q, attendus, civique, voisins, arbre
     assert (vue["arbre"] or {}).get("numero") == arbre_auto
 
 
+@pytest.mark.parametrize("q", ("5085 cote", "5085 côte", "5085 chemin de la cote Sainte-Antoine",
+                              "5085 chemin Sainte-Antoine"))
+def test_recherche_civique_sans_nom_exact(portail_terrain, q):
+    client, _ = portail_terrain
+    parametres = {"q": q}
+    page = client.get("/infoarbo/terrain", query_string=parametres).text
+    adresse = "5085 chemin de la Côte-Saint-Antoine"
+    assert adresse in page
+    reperes = client.get("/infoarbo/cartes/reperes", query_string=parametres).json
+    assert [repere["libelle"] for repere in reperes] == [adresse]
+
+
+def test_recherche_civique_abregee_conserve_le_numero_et_les_choix(portail_terrain):
+    _, index = portail_terrain
+    vue = terrain.rechercher(index, "508 cote", "")
+    assert not vue["adresses"]
+    vue = terrain.rechercher(index, "5085 co", "")
+    assert vue["lieu"] is None
+    assert {lieu["rue"] for lieu in vue["adresses"]} == {"chemin de la Corniche", "chemin de la Côte-Saint-Antoine"}
+    choix = next(lieu for lieu in vue["adresses"] if lieu["rue"] == "chemin de la Côte-Saint-Antoine")
+    assert terrain.rechercher(index, "5085 co", f"adresse:{choix['id']}")["lieu"]["rue"] == choix["rue"]
+
+
+def test_options_enregistrent_le_nom_officiel_d_une_adresse_abregee(portail_terrain):
+    client, _ = portail_terrain
+    parametres = {"periode": "10", "arbres_proches": "10"}
+    refusee = client.post("/infoarbo/options", data={**parametres, "depart": "5085 co"})
+    assert "correspond à une seule adresse municipale" in refusee.text
+    acceptee = client.post("/infoarbo/options", data={**parametres, "depart": "5085 cote"}, follow_redirects=True)
+    assert 'value="5085 chemin de la Côte-Saint-Antoine"' in acceptee.text
+
+
 def test_carte_affiche_les_dix_arbres_les_plus_proches(portail_terrain):
     client, index = portail_terrain
     vue = terrain.rechercher(index, "500 avenue du Parc", "")
@@ -96,8 +130,8 @@ def test_carte_affiche_les_dix_arbres_les_plus_proches(portail_terrain):
     assert [point["etiquette"] for point in points] == ["Sigle inconnu (DHP inconnu)"] * len(numeros)
     assert [point["selection"] for point in points] == [f"{vue['empreinte']}:{arbre['id']}" for arbre in proximite["arbres"]]
     (index.parent.parent / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nLachine,LAC\n")
-    transit = client.post("/infoarbo/transit/position", json={
-        "latitude": 45.49, "longitude": -73.60, "arrondissement": "LAC",
+    transit = client.post("/infoarbo/terrain/camionnage", json={
+        "latitude": 45.49, "longitude": -73.60, "gps": True,
     }).json["arbres"]
     assert [arbre["position"] for arbre in transit] == [list(point["position"]) for point in points]
 
@@ -137,6 +171,8 @@ def test_reperes_troncon(debut, fin, attendus):
     ("16 eGl", ["16 rue de l'Église"]),
     ("1 égl", ["12 rue de l'Église", "14 rue de l'Église", "16 Rue de l’Église"]),
     ("37 saint-hu", ["37 Rue Saint-Hubert"]),
+    ("37 saint-hbret", ["37 Rue Saint-Hubert"]),
+    ("Saint-Hubert", ["37 Rue Saint-Hubert"]),
     ("37 s", []),
 ))
 def test_suggestions_terrain(portail_terrain, q, valeurs):
@@ -155,6 +191,7 @@ def test_suggestions_terrain(portail_terrain, q, valeurs):
     ("#42", []),
     ("37 saint-hu", []),
     ("12 rue de l'ég", ["12 rue de l'Église"]),
+    ("12 eglsie", ["12 rue de l'Église"]),
 ))
 def test_suggestions_adresse_de_depart(portail_terrain, q, valeurs):
     client, _ = portail_terrain
@@ -178,7 +215,7 @@ def test_vue_de_terrain_et_liens(portail_terrain):
         assert texte in reponse.get_data(as_text=True)
     page = reponse.get_data(as_text=True)
     assert 'aria-label="Carte OpenStreetMap des résultats"' in page
-    assert "Voir le point sur la carte" not in page and "camionnage" not in page
+    assert "Voir le point sur la carte" not in page
     assert "Estimer le coût" not in page
     parc = client.get("/infoarbo/terrain", query_string={"q": "42", "selection": f"{'a' * 64}:2"}).get_data(as_text=True)
     assert "Parc du quartier" in parc and "destination=45.440000%2C-73.650000" in parc
@@ -278,22 +315,22 @@ def test_camionnage_verifie_le_polygone_et_suggere_une_adresse_interieure(portai
     fichier.write_text(json.dumps({"type": "FeatureCollection",
                                   "crs": {"type": "name", "properties": {"name": f"EPSG:{reference}"}},
                                   "features": [{"type": "Feature", "geometry": mapping(transform(secteur, projection, interleaved=False))}]}))
-    zone, = client.get("/infoarbo/transit/zones").json["features"]
-    assert zone["id"] == 1
+    endpoint = "/infoarbo/terrain/camionnage"
     position = {"latitude": 45.459, "longitude": -73.57}
-    resultat = client.post("/infoarbo/transit/position", json=position).json
+    assert client.post(endpoint, json=position).json["arbres"] == []
+    resultat = client.post(endpoint, json={**position, "gps": True}).json
     assert resultat["camionnage"]["statut"] == "interdit"
     latitude, longitude = resultat["camionnage"]["adresse"]["position"]
     assert secteur.contains(Point(longitude, latitude))
     assert resultat["arbres"][0]["etiquette"].endswith("(32 cm)")
-    assert client.post("/infoarbo/transit/position", json={**position, "zone": 1}).json["camionnage"] == {
+    assert client.post(endpoint, json={**position, "zone": 1}).json["camionnage"] == {
         "statut": "interdit", "zone": 1,
     }
-    assert client.post("/infoarbo/transit/position", json={**position, "longitude": -73.60}).json["camionnage"] == {
+    assert client.post(endpoint, json={**position, "longitude": -73.60}).json["camionnage"] == {
         "statut": "hors_zone",
     }
     fichier.write_text("source indisponible")
-    assert client.post("/infoarbo/transit/position", json=position).json["camionnage"] == {"statut": "indisponible"}
+    assert client.post(endpoint, json=position).json["camionnage"] == {"statut": "indisponible"}
 
 
 def test_options_appliquent_l_adresse_de_depart_au_calcul(portail_terrain, monkeypatch):
@@ -306,19 +343,17 @@ def test_options_appliquent_l_adresse_de_depart_au_calcul(portail_terrain, monke
     html = client.get("/infoarbo/terrain?q=75").text
     assert appels == [((45.45905, -73.57002), (45.4592, -73.57))]
     assert "origin=12+rue+de+l%27%C3%89glise" in html
-    transit = client.get("/infoarbo/transit").text
-    assert 'data-periode="7"' in transit
-    assert "Arrondissement des arbres" not in transit
+    assert 'data-periode="7"' in html
 
 
 @pytest.mark.parametrize("nombre", (1, 16))
-def test_option_nombre_arbres_limite_les_deux_cartes(portail_terrain, nombre):
+def test_option_nombre_arbres_limite_les_arbres_autour_du_repere(portail_terrain, nombre):
     client, index = portail_terrain
     reponse = client.post("/infoarbo/options", data={"depart": terrain.DEPART, "periode": "10", "arbres_proches": nombre})
     assert reponse.status_code == 303
 
-    position = {"latitude": 45.49, "longitude": -73.60}
-    transit = client.post("/infoarbo/transit/position", json=position).json["arbres"]
+    position = {"latitude": 45.49, "longitude": -73.60, "gps": True}
+    transit = client.post("/infoarbo/terrain/camionnage", json=position).json["arbres"]
     assert [arbre["libelle"] for arbre in transit] == [f"Emplacement nº {n}" for n in range(5001, 5001 + nombre)]
 
     recherche = {"q": "500 avenue du Parc", "fragment": "resultats"}
