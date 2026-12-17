@@ -1,5 +1,5 @@
 import { preparerCarteTerrain } from "./carte-terrain.mjs";
-import { activerSuggestions, envoyerPosition } from "./recherche-terrain.mjs";
+import { activerSuggestions } from "./recherche-terrain.mjs";
 import { preparerCamionnage } from "./camionnage.mjs";
 
 const formulaire = document.querySelector(".ia-terrain-recherche[data-suggestions]");
@@ -24,7 +24,6 @@ if (conteneurCarte && window.L) {
     const destination = contenu.querySelector("#destination");
     const boutonTransit = document.querySelector("[data-mode-transit]");
     const etatTransit = boutonTransit.querySelector("[data-etat-transit]");
-    const boutonPosition = formulaire.querySelector("[data-position-terrain]");
     const trajet = contenu.querySelector('[data-terrain-zone="trajet"]');
     const message = document.querySelector("[data-terrain-message]");
     const zones = contenu.querySelectorAll("[data-terrain-zone]");
@@ -45,9 +44,8 @@ if (conteneurCarte && window.L) {
 
     const configurerCamionnage = preparerCamionnage(contenu.querySelector("[data-camionnage-panneau]"),
         (positionGps, arbres, premierPoint) => {
-            if (arbres) {
-                actualiserCarte([{ position: positionGps, libelle: "Votre position" }, ...arbres], true, true);
-            } else {
+            actualiserCarte([{ position: positionGps, libelle: "Votre position" }, ...arbres], true, true);
+            if (premierPoint !== undefined) {
                 carte.setView(positionGps, premierPoint ? 19 : carte.getZoom(), { animate: false });
             }
         }, dessinerDestination);
@@ -57,7 +55,6 @@ if (conteneurCarte && window.L) {
         destination.querySelector('[data-terrain-zone="destination"]').hidden = !destinationVisible;
         boutonTransit.setAttribute("aria-pressed", String(transitActif));
         etatTransit.hidden = !transitActif;
-        boutonPosition.hidden = transitActif;
         dessinerDestination();
         configurerCamionnage(transitActif ? carte : null, position, suivre);
     }
@@ -86,7 +83,7 @@ if (conteneurCarte && window.L) {
         message.hidden = false;
     }
 
-    async function afficherSelection(url, { ajouterHistorique = false, montrerDestination = false, centrerCarte = false } = {}) {
+    async function afficherSelection(url, { ajouterHistorique = false, montrerDestination = false } = {}) {
         requeteSelection?.abort();
         const controleur = new AbortController();
         requeteSelection = controleur;
@@ -109,7 +106,6 @@ if (conteneurCarte && window.L) {
             const parametres = new URL(url).searchParams;
             transitActif = parametres.get("camionnage") === "1";
             actualiserVue();
-            if (centrerCarte && carte && points.length) carte.panTo(points[0].position, { animate: false });
             const recherche = parametres.get("q") || "";
             if (recherche !== rechercheAffichee) {
                 champ.value = recherche;
@@ -149,47 +145,6 @@ if (conteneurCarte && window.L) {
             if (!signalTrajet.aborted) indicateurDistance.textContent = "Distance routière indisponible pour cette destination.";
         }
     }
-
-    boutonPosition.addEventListener("click", async () => {
-        if (!window.isSecureContext) {
-            afficherMessage("Ouvre le site en HTTPS ou sur localhost pour utiliser la localisation.");
-            return;
-        }
-        if (!navigator.geolocation) {
-            afficherMessage("La localisation est indisponible dans ce navigateur.");
-            return;
-        }
-
-        const selectionPrecedente = requeteSelection;
-        boutonPosition.disabled = true;
-        afficherMessage("Recherche de votre position…");
-        try {
-            const { coords: { latitude, longitude } } = await new Promise((resoudre, rejeter) => {
-                navigator.geolocation.getCurrentPosition(resoudre, rejeter, { enableHighAccuracy: true, timeout: 10000 });
-            });
-            if (selectionPrecedente !== requeteSelection) return;
-
-            const { url, rayon } = await envoyerPosition(boutonPosition.dataset.positionTerrain, { latitude, longitude });
-            if (selectionPrecedente !== requeteSelection) return;
-            if (!url) {
-                afficherMessage(`Aucune adresse ni aucun arbre recensé à ${rayon} m ou moins de votre position.`);
-                return;
-            }
-            afficherSelection(urlDuMode(url), {
-                ajouterHistorique: true, montrerDestination: true, centrerCarte: true,
-            });
-        } catch (erreur) {
-            if (selectionPrecedente !== requeteSelection) return;
-            const erreurs = {
-                1: "Autorise la localisation dans le navigateur, puis réessaie.",
-                2: "L’appareil n’a pas pu déterminer votre position.",
-                3: "Le navigateur a mis trop de temps à déterminer votre position. Réessaie.",
-            };
-            afficherMessage(erreurs[erreur.code] || "Impossible de chercher près de votre position. Réessaie.");
-        } finally {
-            boutonPosition.disabled = false;
-        }
-    });
 
     formulaire.addEventListener("submit", (evenement) => {
         if (!transitActif) return;

@@ -88,8 +88,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   pour la destination sélectionnée et respecte la limite du
   routeur public. Utilise l’identifiant d’adresse municipal pour le lien
   des entraves, et l’identifiant de demande pour joindre les impacts aux permis.
-- Pour « Votre position », trouve le point de référence le plus proche dans
-  l’index SQLite à 300 m ou moins et privilégie l’adresse en cas d’égalité.
+- Pour `POST /infoarbo/terrain/position`, trouve le point de référence le plus
+  proche dans l’index SQLite à 300 m ou moins et privilégie l’adresse en cas d’égalité.
   Garde les coordonnées transmises par le navigateur hors des URL.
 - Le bouton « Mode transit » du mode terrain active par défaut le suivi GPS
   et le réseau filaire. Utilise les polygones officiels des zones de camionnage
@@ -105,8 +105,10 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Dans les suggestions et la recherche d’adresses, privilégie les préfixes
   exacts avant les correspondances approximatives. Lors d’une recherche civique,
   conserve le numéro saisi et affiche les résultats ambigus pour que l’utilisateur
-  puisse choisir. Le filtre « Rue ou parc » propose les noms figurant dans la carte
-  des arbres publics.
+  puisse choisir. Dans les suggestions, classe d’abord les correspondances de
+  l’arrondissement préféré. Déduis celui d’une adresse municipale à partir de
+  ses coordonnées et des limites des quartiers. Le filtre « Rue ou parc »
+  propose les noms figurant dans la carte des arbres publics.
 
 ## Commandes de travail
 
@@ -122,9 +124,12 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   cette recette.
 - `just sync-monthly` archive le relevé, synchronise les autres sources,
   actualise `data/infoarbo.duckdb` et `data/arbres-publics.csv`, puis publie
-  le catalogue. Passe le même horodatage UTC pour reprendre le cycle sans
-  dupliquer la capture. Le CSV courant et le catalogue utilisent la dernière
-  capture disponible.
+  le catalogue. Le CSV courant et le catalogue utilisent la dernière capture.
+- `just sync-monthly-retry` reprend le cycle interrompu en lisant son horodatage.
+  En l’absence de trace de reprise, utilise l’archive locale la plus récente.
+- `just installer-sync-systemd` installe et active les minuteries utilisateur
+  définies dans `systemd/`. Vérifie les unités et les horaires avec `systemd-analyze`.
+- `just list-systemd` affiche les prochaines synchronisations planifiées pour le compte actif.
 - `just list-champs` vérifie le schéma du CSV local.
 - `just basic_stat` calcule les statistiques de DHP et les rapproche de
   la canopée 2019. Passe le chemin d’un CSV pour analyser une autre capture.

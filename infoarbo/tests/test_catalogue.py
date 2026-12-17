@@ -116,8 +116,11 @@ def test_accueil_et_catalogue_des_artefacts(portail):
 
 
 @pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/options"))
-def test_attribution_dans_le_pied_de_page(portail, chemin):
-    client, *_ = portail
+def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chemin):
+    version = "a1b2c3d4" * 5
+    monkeypatch.setenv("INFOARBO_VERSION", version)
+    client = creer_app(tmp_path, tmp_path, tmp_path).test_client()
+    monkeypatch.setenv("INFOARBO_VERSION", "b" * 40)
     reponse = client.get(chemin)
     assert reponse.status_code == 200
     page = reponse.get_data(as_text=True)
@@ -126,6 +129,7 @@ def test_attribution_dans_le_pied_de_page(portail, chemin):
     pied = page.split("</main>", 1)[1]
     assert 'aria-label="Attribution des données"' in pied
     assert 'Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0' in pied
+    assert f"Commit Git <code>{version}</code>" in pied
     assert ('href="/infoarbo/catalogue.json">Catalogue en JSON</a>' in pied) == (chemin == "/infoarbo/")
 
 

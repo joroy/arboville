@@ -42,6 +42,41 @@ def inventory_csv(*rows, columns=COLUMNS):
     return output.getvalue().encode("utf-8")
 
 
+@pytest.mark.parametrize("configuration_xdg", [False, True])
+def test_commandes_systemd(tmp_path, monkeypatch, configuration_xdg):
+    projet = tmp_path / "clone 100% InfoArbo"
+    shutil.copytree(PROJECT / "systemd", projet / "systemd")
+    shutil.copyfile(PROJECT / "justfile", projet / "justfile")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    configuration = tmp_path / ("configuration" if configuration_xdg else ".config")
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    if configuration_xdg:
+        monkeypatch.setenv("XDG_CONFIG_HOME", str(configuration))
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    systemctl = bin_dir / "systemctl"
+    systemctl.write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> systemctl.log\n', encoding="utf-8")
+    systemctl.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+
+    for _ in range(2):
+        subprocess.run(["just", "installer-sync-systemd"], cwd=projet, check=True, timeout=10)
+    subprocess.run(["just", "list-systemd"], cwd=projet, check=True, timeout=10)
+
+    destination = configuration / "systemd" / "user"
+    for source in (projet / "systemd").glob("infoarbo-*"):
+        assert (destination / source.name).read_bytes() == source.read_bytes()
+    parametres = destination / "infoarbo-sync@.service.d" / "projet.conf"
+    assert parametres.read_text(encoding="utf-8").splitlines() == [
+        "[Service]", f"WorkingDirectory={str(projet).replace('%', '%%')}",
+    ]
+    assert (projet / "systemctl.log").read_text(encoding="utf-8").splitlines() == [
+        "--user daemon-reload",
+        "--user enable --now infoarbo-daily.timer infoarbo-monthly.timer",
+    ] * 2 + ["--user list-timers infoarbo-*"]
+
+
 class TestInfoArbo:
     @pytest.fixture(autouse=True)
     def workspace(self, tmp_path):
@@ -229,6 +264,40 @@ class TestInfoArbo:
         assert not list(self.snapshots.iterdir())
         assert not (releve.parent / "infoarbo.duckdb").exists()
         assert not (self.root / "result").exists()
+
+    @pytest.mark.parametrize("capture_creee", (True, False), ids=("apres-capture", "avant-capture"))
+    def test_sync_monthly_retry_reprend_le_cycle_interrompu(self, capture_creee):
+        contenu = inventory_csv({"DHP": 30})
+        ancienne = self.archive("20240101T120000000000000", inventory_csv({"DHP": 20}))
+        date = "20240201T120000000000000Z"
+
+        if capture_creee:
+            self.substitute_wget(contenu)
+            initiale = self.command("just", "sync-monthly", date, succeeds=False)
+            capture, = self.snapshots.glob(f"arbres-publics-{date}-*.csv")
+            assert capture.name in initiale.stdout
+            autre = self.archive("20240301T120000000000000", inventory_csv({"DHP": 40}))
+        else:
+            self.substitute_wget(contenu, exit_code=1)
+            self.command("just", "sync-monthly", succeeds=False)
+            assert set(self.snapshots.glob("*.csv")) == {ancienne}
+            self.substitute_wget(contenu)
+
+        reprise = self.command("just", "sync-monthly-retry", succeeds=False)
+        archives = set(self.snapshots.glob("*.csv"))
+        if capture_creee:
+            assert capture.name in reprise.stdout
+            assert archives == {ancienne, capture, autre}
+            assert (self.root / "telechargements.log").read_text().splitlines().count("arbres-publics.csv") == 1
+        else:
+            nouvelle, = archives - {ancienne}
+            assert nouvelle.name in reprise.stdout
+            assert nouvelle.read_bytes() == contenu
+
+    def test_sync_monthly_retry_signale_qu_il_n_y_a_rien_a_reprendre(self):
+        reprise = self.command("just", "sync-monthly-retry", succeeds=False)
+        assert "Aucune capture à reprendre" in reprise.stderr
+        assert not list(self.snapshots.glob("*.csv"))
 
     def test_archive_deux_captures_horodatees(self):
         content = inventory_csv({"DHP": 10})
@@ -845,7 +914,8 @@ class TestInfoArbo:
         commande = ("just", "--set", "PUBLICATION_DIR", str(destination), "sync-monthly")
 
         self.command(*commande, f"{actuelle_date}Z")
-        self.command(*commande, f"{actuelle_date}Z")
+        reprise = self.command("just", "--set", "PUBLICATION_DIR", str(destination), "sync-montly-retry")
+        assert f"arbres-publics-{actuelle_date}Z-" in reprise.stdout
         self.command(*commande, f"{ancienne_date}Z")
 
         telechargements = (self.root / "telechargements.log").read_text().splitlines()
@@ -854,6 +924,7 @@ class TestInfoArbo:
         assert archive.read_bytes() == ancienne
         archives = sorted(self.snapshots.glob("arbres-publics-*.csv"))
         assert len(archives) == 2
+        assert not (donnees / ".sync-monthly" / "horodatage").exists()
         assert archives[-1].read_bytes() == contenu
         assert self.query("SELECT count(*) FROM captures") == [["2"]]
         assert self.query("SELECT DHP FROM inventaire ORDER BY DHP") == [["30.0"], ["60.0"]]

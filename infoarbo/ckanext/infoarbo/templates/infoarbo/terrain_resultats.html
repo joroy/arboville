@@ -86,6 +86,7 @@
         <div data-terrain-zone="arbre">
         {% if arbre %}
         <dl class="ia-terrain-details">
+            {{ renseignement('Nom français', arbre.essence) }}
             {{ renseignement('Nom latin', arbre.latin) }}
             {{ renseignement('Sigle de l’essence', arbre.sigle) }}
             {{ renseignement('Diamètre à hauteur de poitrine', arbre.dhp, ' cm') }}
@@ -94,16 +95,13 @@
             {{ renseignement('Date de plantation', arbre.plantation) }}
             {{ renseignement('Type d’emplacement', arbre.emplacement) }}
             {{ renseignement('Repère de terrain', arbre.localisation) }}
-            {{ renseignement('Code de localisation', arbre.repere) }}
             {{ renseignement('Côté de rue', {'N': 'Nord', 'S': 'Sud', 'E': 'Est', 'O': 'Ouest'}.get(arbre.cote, arbre.cote)) }}
             {{ renseignement('Intersection' if reperes_troncon | length > 1 else 'Repère du tronçon', reperes_troncon | join('/')) }}
             {{ renseignement('Parc', arbre.parc) }}
             {{ renseignement('Code du parc', arbre.code_parc) }}
             {{ renseignement('Secteur du parc', arbre.secteur) }}
-            {{ renseignement('Distance du pavé', arbre.distance_pave, ' m') }}
-            {{ renseignement('Distance de la ligne de rue', arbre.distance_rue, ' m') }}
-            {{ renseignement('Interdiction de stationnement, jours au relevé', {'L': 'Lundi', 'MA': 'Mardi', 'ME': 'Mercredi', 'J': 'Jeudi', 'V': 'Vendredi', 'S': 'Samedi', 'D': 'Dimanche', 'INTE': 'En tout temps'}.get(arbre.stationnement_jour, arbre.stationnement_jour)) }}
-            {{ renseignement('Interdiction de stationnement, heures au relevé', arbre.stationnement_heure) }}
+            {% set jour = {'L': 'Lundi', 'MA': 'Mardi', 'ME': 'Mercredi', 'J': 'Jeudi', 'V': 'Vendredi', 'S': 'Samedi', 'D': 'Dimanche', 'INTE': 'En tout temps'}.get(arbre.stationnement_jour, arbre.stationnement_jour) %}
+            {{ renseignement('Interdiction de stationnement au relevé', [jour, arbre.stationnement_heure] | select | join(' · ')) }}
             {% if arbre.remarquable | upper == 'O' %}<div><dt>Arbre remarquable</dt><dd>Oui</dd></div>{% endif %}
         </dl>
         {% endif %}

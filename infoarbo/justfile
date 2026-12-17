@@ -108,29 +108,21 @@ sync-daily: (sync DATA_DIR "entraves-travaux-en-cours.csv") (sync DATA_DIR "impa
 # Archive le relevé, actualise les référentiels et republie le catalogue.
 [positional-arguments]
 sync-monthly capture_utc="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    donnees="{{DATA_DIR}}"
-    {{INFOARBO}} snapshot --donnees "$donnees" --urls "{{URLS}}" -- "$1"
+    {{INFOARBO}} sync-monthly --donnees "{{DATA_DIR}}" --urls "{{URLS}}" --publication "{{PUBLICATION_DIR}}" -- "$1"
 
-    exec 9<"$donnees/snapshots"
-    flock -x 9
-    for fichier in canopee-2019.zip liste-arrondissements.csv quartierreferencehabitation.geojson adresses.csv; do
-        just --set URLS "{{URLS}}" sync "$donnees" "$fichier"
-    done
-    just --set DATA_DIR "$donnees" ingest
+# Reprend la synchronisation mensuelle en retrouvant son horodatage.
+sync-monthly-retry:
+    {{INFOARBO}} sync-monthly --donnees "{{DATA_DIR}}" --urls "{{URLS}}" --publication "{{PUBLICATION_DIR}}" --reprise
 
-    # Les noms horodatés restent dans l’ordre chronologique, même après une relance.
-    captures=("$donnees"/snapshots/arbres-publics-*.csv)
-    derniere_capture=${captures[-1]}
-    releve="$donnees/arbres-publics.csv"
-    if ! cmp -s -- "$derniere_capture" "$releve"; then
-        temporaire=$(mktemp -d "$donnees/.releve.XXXXXXXX")
-        trap 'rm -rf -- "$temporaire"' EXIT
-        cp -- "$derniere_capture" "$temporaire/arbres-publics.csv"
-        mv -fT -- "$temporaire/arbres-publics.csv" "$releve"
-    fi
-    {{INFOARBO}} publier --donnees "$donnees" --publication "{{PUBLICATION_DIR}}"
+alias sync-montly-retry := sync-monthly-retry
+
+# Installe et active les minuteries systemd utilisateur des synchronisations.
+installer-sync-systemd:
+    bash systemd/installer.sh
+
+# Affiche les prochaines synchronisations planifiées par systemd.
+list-systemd:
+    systemctl --user list-timers 'infoarbo-*'
 
 # Archive une capture horodatée du CSV des arbres publics.
 [positional-arguments]

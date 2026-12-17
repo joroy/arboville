@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchronisation mensuelle d’InfoArbo
+
+[Timer]
+OnCalendar=*-*-01 05:00:00 America/Toronto
+Persistent=true
+Unit=infoarbo-sync@monthly.service
+
+[Install]
+WantedBy=timers.target

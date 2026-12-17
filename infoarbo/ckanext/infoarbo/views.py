@@ -3,10 +3,12 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 
 from flask import Blueprint, abort, jsonify, redirect, render_template, request, send_file, url_for
 
 from .apercu import lire_apercu
+from .cartographie import FICHIER_QUARTIERS
 from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
 from .diversite import preparer_graphiques
 from . import DHP_DISPLAY_LIMIT, camionnage, preferences, terrain
@@ -15,9 +17,25 @@ from . import DHP_DISPLAY_LIMIT, camionnage, preferences, terrain
 FICHIERS_DIVERSITE = ("diversite-par-arrondissement.csv", "composition-taxonomique.csv")
 
 
+def version_execution():
+    version = os.getenv("INFOARBO_VERSION", "").strip()
+    projet = Path(__file__).resolve().parents[2]
+    if version or not (projet / "pyproject.toml").is_file():
+        return version
+    try:
+        return subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=projet,
+                              capture_output=True, text=True, check=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/local.html"):
     routes = Blueprint("infoarbo", __name__, url_prefix="/infoarbo",
                        static_folder="assets", static_url_path="/assets")
+    version = version_execution()
+
+    def page(gabarit, **contexte):
+        return rendu(gabarit, version_git=version, **contexte)
 
     def ressource(nom):
         entree = catalogue(dossiers()).get(ANCIENS_NOMS_CDNNDG.get(nom, nom))
@@ -62,7 +80,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         )
         sections = [(slug, titre, par_section[slug]) for slug, titre in SECTIONS.items()]
         joyplot = ressources.get("distribution-dhp.png")
-        return rendu("infoarbo/accueil.html", cadre=cadre, lien=lien,
+        return page("infoarbo/accueil.html", cadre=cadre, lien=lien,
                      sections=sections, arrondissements=arrondissements,
                      joyplot=joyplot[0] if joyplot else None, cartes_disponibles="carte-arbres.json" in ressources,
                      diversite_disponible=all(nom in ressources for nom in FICHIERS_DIVERSITE))
@@ -84,7 +102,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                                             request.args.get("mesure"))
         except (OSError, UnicodeError, csv.Error, KeyError, ValueError):
             abort(404)
-        return rendu("infoarbo/diversite.html", cadre=cadre, lien=lien, titre="Diversité des genres et des essences",
+        return page("infoarbo/diversite.html", cadre=cadre, lien=lien, titre="Diversité des genres et des essences",
                      graphiques=graphiques)
 
     @routes.get("/cartes")
@@ -94,7 +112,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             abort(404)
         noms = arrondissements_officiels()
         options = options_terrain(noms)
-        return rendu("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
+        return page("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
                      canopee_disponible="carte-canopee.json" in ressources, options=options,
                      recherche_disponible=index_terrain(dossiers()) is not None,
                      arrondissement_prefere=noms.get(options["arrondissement"], ""))
@@ -134,7 +152,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                 reponse.set_cookie(preferences.COOKIE, json.dumps(options), max_age=365 * 24 * 3600,
                                    httponly=True, samesite="Lax", secure=request.is_secure)
                 return reponse
-        return rendu("infoarbo/options.html", cadre=cadre, lien=lien, titre="Options", options=options,
+        return page("infoarbo/options.html", cadre=cadre, lien=lien, titre="Options", options=options,
                      erreur=erreur, enregistrees=request.args.get("enregistrees") == "1",
                      arrondissements=noms, periode_max=preferences.PERIODE_MAX,
                      arbres_proches_max=preferences.ARBRES_PROCHES_MAX)
@@ -196,11 +214,19 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
 
     @routes.get("/terrain/suggestions")
     def suggestions_terrain():
-        index = index_terrain(dossiers())
+        chemins = dossiers()
+        index = index_terrain(chemins)
+        if index is None:
+            return jsonify([])
         recherche = request.args.get("q", "").strip()[:150]
         officielles = request.args.get("type") == "adresse-officielle"
+        noms = arrondissements_officiels()
+        prefere = noms.get(options_terrain(noms)["arrondissement"], "")
+        donnees = chemins.get("donnees")
+        quartiers = Path(donnees) / FICHIER_QUARTIERS if donnees and prefere else None
         try:
-            return jsonify(terrain.suggerer(index, recherche, officielles_seulement=officielles) if index is not None else [])
+            return jsonify(terrain.suggerer(index, recherche, officielles_seulement=officielles,
+                                            arrondissement_prefere=prefere, quartiers=quartiers))
         except sqlite3.Error:
             abort(503)
 
@@ -256,7 +282,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, ValueError, KeyError, TypeError, IndexError, sqlite3.Error):
                 pass
         if fragment == "trajet":
-            return rendu("infoarbo/terrain_trajet.html", vue=vue, depart=depart, distance=distance)
+            return page("infoarbo/terrain_trajet.html", vue=vue, depart=depart, distance=distance)
 
         liens = terrain.liens_navigation(lieu, depart)
         donnees = chemins.get("donnees")
@@ -278,7 +304,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                                          selection=f"adresse:{vue['adresse_voisine']}",
                                          camionnage=camionnage_actif) + "#destination"
         gabarit = "terrain_resultats.html" if fragment == "resultats" else "terrain.html"
-        return rendu(f"infoarbo/{gabarit}", cadre=cadre, lien=lien, titre="Mode terrain",
+        return page(f"infoarbo/{gabarit}", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, disponible=disponible, vue=vue, liens=liens, periode=options["periode"],
                      camionnage_actif=camionnage_actif, position_destination=point,
                      points_carte=points_carte, reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
@@ -292,15 +318,15 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         recherche = ""
         joyplot_interactif = nom == "distribution-dhp.png" and "distribution-dhp.json" in catalogue(dossiers())
         if fichier.format == "csv":
-            page = max(1, request.args.get("page", 1, type=int))
+            numero_page = max(1, request.args.get("page", 1, type=int))
             recherche = request.args.get("q", "").strip()[:200]
             try:
-                apercu = lire_apercu(chemin, page, recherche, request.args.get("tri", type=int), request.args.get("ordre"))
+                apercu = lire_apercu(chemin, numero_page, recherche, request.args.get("tri", type=int), request.args.get("ordre"))
             except (FileNotFoundError, PermissionError):
                 abort(404)
             except (UnicodeError, csv.Error):
                 pass
-        return rendu("infoarbo/ressource.html", cadre=cadre, lien=lien, titre=fichier.titre,
+        return page("infoarbo/ressource.html", cadre=cadre, lien=lien, titre=fichier.titre,
                      fichier=fichier, apercu=apercu, recherche=recherche, joyplot_interactif=joyplot_interactif,
                      dhp_maximal=DHP_DISPLAY_LIMIT)
 

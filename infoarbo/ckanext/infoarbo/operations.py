@@ -1,10 +1,12 @@
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
+from filecmp import cmp
 from fcntl import LOCK_EX, flock
 import hashlib
 import os
 from pathlib import Path
 import re
+from shutil import copyfile
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -64,7 +66,7 @@ def valider_capture(source, capture_utc, empreinte):
                    stdout=subprocess.DEVNULL, env=environnement_outils(), check=True)
 
 
-def prendre_capture(donnees, urls, capture_utc):
+def prendre_capture(donnees, urls, capture_utc, *, avant_archivage=None):
     if capture_utc and not HORODATAGE.fullmatch(capture_utc):
         raise ValueError(f"Horodatage UTC invalide : {capture_utc}")
 
@@ -86,9 +88,55 @@ def prendre_capture(donnees, urls, capture_utc):
         if existantes and source != archive:
             raise ValueError(f"Empreinte SHA-256 invalide : {source}")
         valider_capture(source, capture_utc, empreinte)
+        if avant_archivage is not None:
+            avant_archivage(capture_utc)
         if not existantes:
             archive.hardlink_to(source)
         return archive
+
+
+def synchroniser_mensuel(donnees, urls, destination, capture_utc, *, reprendre=False):
+    archives = donnees / "snapshots"
+    suivi = donnees / ".sync-monthly"
+    horodatage = suivi / "horodatage"
+
+    def enregistrer_horodatage(valeur):
+        with TemporaryDirectory(dir=suivi) as dossier:
+            temporaire = Path(dossier) / horodatage.name
+            temporaire.write_text(valeur + "\n", encoding="utf-8")
+            temporaire.replace(horodatage)
+
+    with verrouiller(suivi):
+        if reprendre:
+            if horodatage.is_file():
+                capture_utc = horodatage.read_text(encoding="utf-8").strip()
+            else:
+                nom_archive = re.compile(rf"arbres-publics-({HORODATAGE.pattern})-[0-9a-f]{{64}}\.csv")
+                capture_utc = max((match[1] for chemin in archives.glob("arbres-publics-*.csv")
+                                   if (match := nom_archive.fullmatch(chemin.name))), default=None)
+                if capture_utc is None:
+                    raise ValueError("Aucune capture à reprendre. Lance d’abord just sync-monthly.")
+        if capture_utc and not HORODATAGE.fullmatch(capture_utc):
+            raise ValueError(f"Horodatage UTC invalide : {capture_utc}")
+
+        enregistrer_horodatage(capture_utc)
+        archive = prendre_capture(donnees, urls, capture_utc, avant_archivage=enregistrer_horodatage)
+        print(archive, flush=True)
+
+        with verrouiller(archives):
+            for fichier in ("canopee-2019.zip", "liste-arrondissements.csv", "quartierreferencehabitation.geojson", "adresses.csv"):
+                lancer_just("sync", donnees, fichier, URLS=urls)
+            lancer_just("ingest", DATA_DIR=donnees)
+
+            derniere_capture = max(archives.glob("arbres-publics-*.csv"))
+            releve = donnees / "arbres-publics.csv"
+            if not releve.is_file() or not cmp(derniere_capture, releve, shallow=False):
+                with TemporaryDirectory(prefix=".releve.", dir=donnees) as dossier:
+                    temporaire = Path(dossier) / releve.name
+                    copyfile(derniere_capture, temporaire)
+                    temporaire.replace(releve)
+            print(publier_catalogue(donnees, destination))
+        horodatage.unlink()
 
 
 def publier_catalogue(donnees, destination):

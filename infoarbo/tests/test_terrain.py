@@ -31,13 +31,16 @@ def portail_terrain(tmp_path):
         for arbre in (
             {"numero": 42, "essence": "Érable argenté", "civique": "0012", "rue": "Rue de l’Église",
              "arrondissement": "Verdun", "type_releve": "R", "localisation": "Devant le 12", "dhp": "32",
-             "releve": "2022-06-01", "stationnement_jour": "MA", "latitude": "45.4590", "longitude": "-73.5700"},
+             "releve": "2022-06-01", "stationnement_jour": "MA", "latitude": "45.4590", "longitude": "-73.5700",
+             "distance_pave": "4.5", "distance_rue": "5.5"},
             {"numero": 42, "essence": "Chêne rouge", "parc": "Parc du quartier",
              "arrondissement": "Lachine", "type_releve": "H", "latitude": "45.44", "longitude": "-73.65"},
             {"numero": 75, "essence": "Orme d’Amérique", "civique": "16", "rue": "Rue de l’Église",
              "arrondissement": "Verdun"},
             {"numero": 91, "civique": "37", "rue": "Rue Saint-Hubert"},
-            *({"numero": numero} for numero in range(4200, 4210)),
+            *({"numero": numero} for numero in range(4200, 4208)),
+            {"numero": 4208, "arrondissement": "Lachine"},
+            {"numero": 4209, "arrondissement": "Verdun"},
             *({"numero": 5000 + distance, "latitude": 45.49 + distance / 111_320, "longitude": -73.60}
               for distance in range(1, 28)),
             {"numero": 5051, "civique": "500", "rue": "avenue du Parc",
@@ -200,6 +203,26 @@ def test_suggestions_adresse_de_depart(portail_terrain, q, valeurs):
     assert [suggestion["valeur"] for suggestion in reponse.json] == valeurs
 
 
+@pytest.mark.parametrize(("q", "type_suggestion", "attendus"), (
+    ("#42", "", ("42", "4209", "4200")),
+    ("42", "", ("42", "4209", "42 avenue du Parc")),
+    ("5085 co", "", ("5085 chemin de la Côte-Saint-Antoine", "5085 chemin de la Corniche")),
+    ("5085 co", "adresse-officielle", ("5085 chemin de la Côte-Saint-Antoine", "5085 chemin de la Corniche")),
+))
+def test_suggestions_priorisent_l_arrondissement_prefere(portail_terrain, q, type_suggestion, attendus):
+    client, index = portail_terrain
+    donnees = index.parent.parent
+    (donnees / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nVerdun,VER\n", encoding="utf-8")
+    (donnees / "quartierreferencehabitation.geojson").write_text(json.dumps({
+        "features": [{"properties": {"nom_arr": "Verdun"},
+                      "geometry": mapping(box(-73.612, 45.477, -73.610, 45.480))}],
+    }), encoding="utf-8")
+    reponse = client.post("/infoarbo/options", data={"depart": terrain.DEPART, "periode": "10", "arrondissement": "VER"})
+    assert reponse.status_code == 303
+    suggestions = client.get("/infoarbo/terrain/suggestions", query_string={"q": q, "type": type_suggestion}).json
+    assert [suggestion["valeur"] for suggestion in suggestions[:len(attendus)]] == list(attendus)
+
+
 def test_vue_de_terrain_et_liens(portail_terrain):
     client, _ = portail_terrain
     assert 'href="/infoarbo/terrain">Mode terrain' in client.get("/infoarbo/").get_data(as_text=True)
@@ -213,6 +236,8 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     for texte in ("Devant le 12", "Mardi", "45.459000, -73.570000", "12,5 km", "2022-06-01",
                   "origin=6960+avenue+Darlington", "map_action=pano"):
         assert texte in reponse.get_data(as_text=True)
+    assert "Distance du pavé" not in reponse.text
+    assert "Distance de la ligne de rue" not in reponse.text
     page = reponse.get_data(as_text=True)
     assert 'aria-label="Carte OpenStreetMap des résultats"' in page
     assert "Voir le point sur la carte" not in page

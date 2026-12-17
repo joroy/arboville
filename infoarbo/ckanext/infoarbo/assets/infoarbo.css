@@ -261,6 +261,10 @@
     margin: 0;
 }
 
+.ia-pied code {
+    overflow-wrap: anywhere;
+}
+
 .ia-detail-entete {
     margin-bottom: 1.5rem;
 }
@@ -477,6 +481,13 @@
     font-weight: 650;
 }
 
+.ia-carte-controles > :is(label, [data-filtre-lieu]) {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    gap: 0.3rem;
+    min-width: 0;
+}
+
 .ia-carte-controles :is(input, select),
 .ia-carte-zoom button {
     border: 1px solid var(--ia-bordure);
@@ -535,7 +546,9 @@
 }
 
 .ia-carte-controles :is(select, input[type="search"]) {
+    align-self: end;
     width: 100%;
+    min-height: 2.5rem;
 }
 
 .ia-carte-panneau {
@@ -936,11 +949,6 @@
     border-color: #005eb8;
     background: #005eb8;
     color: #fff;
-}
-
-.ia-terrain button[data-position-terrain]:disabled {
-    cursor: wait;
-    opacity: 0.7;
 }
 
 .ia-terrain :is(.ia-terrain-resultats, .ia-terrain-travaux) {

@@ -62,12 +62,12 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
         const controleur = new AbortController();
         requete = controleur;
         const [latitude, longitude] = position;
-        if (gps) dessinerGps(position, null, premierPoint);
+        if (gps) dessinerGps(position, [], premierPoint);
         premierPoint = false;
         try {
             const resultat = await envoyerPosition(panneau.dataset.position, { latitude, longitude, zone, gps }, controleur.signal);
             if (controleur.signal.aborted) return;
-            if (gps) dessinerGps(position, resultat.arbres);
+            if (gps && resultat.arbres.length) dessinerGps(position, resultat.arbres);
             const indication = resultat.camionnage;
             const texte = {
                 interdit: "Zone interdite au transit des camions · livraison locale exceptée",
@@ -89,7 +89,6 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
             }
         } catch {
             if (controleur.signal.aborted) return;
-            if (gps) dessinerGps(position, []);
             effacerZone();
             statut.textContent = "Renseignements sur le camionnage indisponibles pour ce point.";
         }

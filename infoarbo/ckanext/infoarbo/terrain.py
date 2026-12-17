@@ -17,6 +17,10 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
+from shapely import intersects_xy, make_valid, prepare, union_all
+from shapely.errors import ShapelyError
+from shapely.geometry import shape
+
 from .apercu import normaliser
 
 
@@ -189,11 +193,11 @@ def adresses_civiques(base, numero, filtre_rue, parametres, adresse_prioritaire)
 
 
 def suggerer_emplacements(base, prefixe):
-    lignes = base.execute("""
-        SELECT DISTINCT numero FROM arbres
-        WHERE numero >= ? AND numero < ? ORDER BY numero LIMIT ?
+    return base.execute("""
+        SELECT numero AS valeur, MAX(est_prefere(arrondissement)) AS prefere FROM arbres
+        WHERE numero >= ? AND numero < ?
+        GROUP BY numero ORDER BY prefere DESC, numero LIMIT ?
     """, (prefixe, prefixe + "\uffff", MAX_SUGGESTIONS)).fetchall()
-    return [{"valeur": ligne["numero"], "libelle": f"Emplacement nº {ligne['numero']}"} for ligne in lignes]
 
 
 def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False, rue_exacte=False):
@@ -206,14 +210,15 @@ def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False,
         filtre_civique = f"({filtre_civique}) OR ({CIVIQUE_OFFICIEL})"
         civique = f"CASE WHEN {CIVIQUE_OFFICIEL} THEN :numero ELSE cle_debut END"
 
-    lignes = base.execute(f"""
+    return base.execute(f"""
         WITH officielles AS (
-            SELECT DISTINCT {civique} AS numero, rue, cle_rue
+            SELECT {civique} AS numero, rue, cle_rue, MAX(est_prefere(longitude, latitude)) AS prefere
             FROM adresses WHERE {filtre_rue} AND ({filtre_civique})
+            GROUP BY numero, rue, cle_rue
         ), propositions AS (
-            SELECT numero, rue, 0 AS source FROM officielles
+            SELECT numero, rue, 0 AS source, prefere FROM officielles
             UNION ALL
-            SELECT DISTINCT arbre.cle_civique, arbre.rue, 1
+            SELECT arbre.cle_civique, arbre.rue, 1, MAX(est_prefere(arbre.arrondissement))
             FROM arbres AS arbre
             WHERE NOT :officielles_seulement AND {filtre_rue}
                 AND arbre.cle_civique <> '' AND arbre.cle_civique >= :numero AND arbre.cle_civique < :fin_numero
@@ -221,13 +226,49 @@ def suggerer_adresses(base, numero, rue, limite, *, officielles_seulement=False,
                     SELECT 1 FROM officielles
                     WHERE officielles.numero = arbre.cle_civique AND officielles.cle_rue = arbre.cle_rue
                 )
+            GROUP BY arbre.cle_civique, arbre.rue
         )
-        SELECT numero || ' ' || rue AS adresse FROM propositions
-        ORDER BY numero <> :numero, source, length(numero), numero, rue LIMIT :limite
+        SELECT numero || ' ' || rue AS valeur, prefere FROM propositions
+        ORDER BY prefere DESC, numero <> :numero, source, length(numero), numero, rue LIMIT :limite
     """, {"rue": rue, "fin_rue": rue + "\uffff", "numero": numero, "fin_numero": numero + "\uffff",
           "rang": rang_civique(numero) if numero.isdecimal() else None, "limite": limite,
           "officielles_seulement": officielles_seulement}).fetchall()
-    return [{"valeur": ligne["adresse"], "libelle": ligne["adresse"]} for ligne in lignes]
+
+
+@lru_cache(maxsize=8)
+def lire_limites_arrondissement(chemin, modification, taille, arrondissement):
+    source = json.loads(chemin.read_text(encoding="utf-8-sig"))
+    geometrie = union_all([
+        make_valid(shape(feature["geometry"])) for feature in source["features"]
+        if feature["properties"].get("nom_arr")
+        and cle_arrondissement(feature["properties"]["nom_arr"]) == arrondissement
+    ])
+    prepare(geometrie)
+    return geometrie
+
+
+def limites_arrondissement(chemin, arrondissement):
+    if chemin is not None:
+        try:
+            statut = chemin.stat()
+            return lire_limites_arrondissement(chemin, statut.st_mtime_ns, statut.st_size, arrondissement)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, ShapelyError):
+            pass
+    return None
+
+
+def formater_suggestions(adresses, emplacements=()):
+    suggestions = []
+    for prefere in (True, False):
+        places = MAX_SUGGESTIONS - len(suggestions)
+        adresses_groupe = [ligne["valeur"] for ligne in adresses if bool(ligne["prefere"]) == prefere]
+        emplacements_groupe = [ligne["valeur"] for ligne in emplacements if bool(ligne["prefere"]) == prefere]
+        # Garde des places pour les deux types quand ils se trouvent dans le même groupe.
+        adresses_groupe = adresses_groupe[:places - min(len(emplacements_groupe), places // 2)]
+        suggestions.extend({"valeur": adresse, "libelle": adresse} for adresse in adresses_groupe)
+        suggestions.extend({"valeur": numero, "libelle": f"Emplacement nº {numero}"}
+                           for numero in emplacements_groupe[:MAX_SUGGESTIONS - len(suggestions)])
+    return suggestions
 
 
 @lru_cache(maxsize=8)
@@ -285,37 +326,33 @@ def rechercher_civique(chemin, base, numero, rue, adresse_prioritaire=None, *, o
     return correspondances(f"cle_rue IN ({variables})", parametres)
 
 
-def suggerer(chemin, recherche, *, officielles_seulement=False):
+def suggerer(chemin, recherche, *, officielles_seulement=False, arrondissement_prefere="", quartiers=None):
     emplacement = NUMERO_EMPLACEMENT.fullmatch(recherche)
-    if emplacement and len(emplacement[1]) >= 2:
-        numero = str(int(emplacement[1]))
-        if officielles_seulement:
-            if recherche.startswith("#") or len(numero) > 7:
-                return []
-            with ouvrir_index(chemin) as base:
-                return suggerer_adresses(base, numero, "", MAX_SUGGESTIONS, officielles_seulement=True)
-        with ouvrir_index(chemin) as base:
-            emplacements = suggerer_emplacements(base, numero)
-            if recherche.startswith("#") or len(numero) > 7:
-                return emplacements
-            limite = MAX_SUGGESTIONS - min(len(emplacements), MAX_SUGGESTIONS // 2)
-            adresses = suggerer_adresses(base, numero, "", limite)
-        return adresses + emplacements[:MAX_SUGGESTIONS - len(adresses)]
-
-    adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
-    numero, rue = (cle_civique(adresse[1]), cle_rue(adresse[2])) if adresse else ("", cle_rue(recherche))
-    if (adresse and not numero) or recherche.startswith("#") or len(rue) < 2 or not re.search("[a-z]", rue):
+    if len(recherche) < 2:
         return []
+    prefere = cle_arrondissement(arrondissement_prefere)
+    limites = limites_arrondissement(quartiers, prefere)
     with ouvrir_index(chemin) as base:
+        base.create_function("est_prefere", 1, lambda nom: bool(prefere and cle_arrondissement(nom) == prefere))
+        base.create_function("est_prefere", 2, lambda lon, lat: limites is not None and bool(intersects_xy(limites, lon, lat)))
+        if emplacement and len(emplacement[1]) >= 2:
+            numero = str(int(emplacement[1]))
+            emplacements = [] if officielles_seulement else suggerer_emplacements(base, numero)
+            adresses = []
+            if not recherche.startswith("#") and len(numero) <= 7:
+                adresses = suggerer_adresses(base, numero, "", MAX_SUGGESTIONS, officielles_seulement=officielles_seulement)
+            return formater_suggestions(adresses, emplacements)
+
+        adresse = ADRESSE_CIVIQUE.fullmatch(recherche)
+        numero, rue = (cle_civique(adresse[1]), cle_rue(adresse[2])) if adresse else ("", cle_rue(recherche))
+        if (adresse and not numero) or recherche.startswith("#") or len(rue) < 2 or not re.search("[a-z]", rue):
+            return []
         options = suggerer_adresses(base, numero, rue, MAX_SUGGESTIONS, officielles_seulement=officielles_seulement)
-        if options or len(rue) < 4:
-            return options
-        for cle in rues_approximatives(chemin, rue, officielles_seulement):
-            options.extend(suggerer_adresses(base, numero, cle, MAX_SUGGESTIONS - len(options),
-                                             officielles_seulement=officielles_seulement, rue_exacte=True))
-            if len(options) == MAX_SUGGESTIONS:
-                break
-        return options
+        if not options and len(rue) >= 4:
+            for cle in rues_approximatives(chemin, rue, officielles_seulement):
+                options.extend(suggerer_adresses(base, numero, cle, MAX_SUGGESTIONS,
+                                                 officielles_seulement=officielles_seulement, rue_exacte=True))
+        return formater_suggestions(options)
 
 
 def facteur_longitude(latitude):

@@ -202,8 +202,17 @@ function completerCarteArbres(section, donnees, quartiers) {
     const indicePrefere = arrondissements.findIndex((nom) => cle(nom) === prefere);
     if (prefere && indicePrefere >= 0) arrond.value = String(indicePrefere);
     const seuils = [dhpMin, dhpMax, anneeMin, anneeMax];
-    const lieux = [...new Set([...rues, ...(donnees.parcs || [])].filter(Boolean))]
-        .sort((a, b) => a.localeCompare(b, "fr"))
+    const parcs = donnees.parcs || [];
+    const lieuxPreferes = new Set();
+    if (indicePrefere >= 0) {
+        for (const [, , a, r, , , , , , parc] of points) {
+            if (a !== indicePrefere) continue;
+            lieuxPreferes.add(rues[r]);
+            lieuxPreferes.add(parcs[parc]);
+        }
+    }
+    const lieux = [...new Set([...rues, ...parcs].filter(Boolean))]
+        .sort((a, b) => lieuxPreferes.has(b) - lieuxPreferes.has(a) || a.localeCompare(b, "fr"))
         .map((nom) => ({ nom, cle: normaliser(nom) }));
     activerSuggestions(section.querySelector("[data-filtre-lieu]"), () => actualiser(true), (saisie) => {
         const cle = normaliser(saisie);

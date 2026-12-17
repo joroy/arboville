@@ -41,13 +41,15 @@ def base_url(tmp_path_factory):
             {"EMP_NO": 42, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R", "Rue": "Rue de l’Église",
              "No_civique": "12", "LOCALISATION": "Devant le 12", "Sigle": "ACSA", "Essence_fr": "Érable argenté",
              "Essence_latin": "Acer saccharinum", "DHP": 32, "Date_Releve": "2022-06-01",
+             "Localisation_code": "CODE-RELEVE", "Stationnement_jour": "MA", "Stationnement_heure": "08:30-11:30",
              "Rue_de": f"{RUE_LONGUE} AVENUE", "Rue_a": "MONKLAND AVENU",
-             "Longitude": -73.57, "Latitude": 45.459},
+             "Distance_pave": 4.5, "Distance_ligne_rue": 5.5, "Longitude": -73.57, "Latitude": 45.459},
             {"EMP_NO": 42, "ARROND": 24, "ARROND_NOM": "Lachine", "INV_TYPE": "H", "NOM_PARC": "Parc du quartier",
              "Sigle": "QURU", "Essence_fr": "Chêne rouge", "Essence_latin": "Quercus rubra",
              "DHP": 44, "Longitude": -73.65, "Latitude": 45.44},
             *({"EMP_NO": 500 + distance, "ARROND": 27, "ARROND_NOM": "Verdun", "INV_TYPE": "R",
                "Sigle": "ACSAXX", "Essence_fr": "Érable argenté", "Essence_latin": "Acer saccharinum", "DHP": distance,
+               "NOM_PARC": "Parc Wilson" if distance == 51 else "",
                "Longitude": -73.57002, "Latitude": 45.4593 + distance / 111_320}
               for distance in (*range(35, 46), 51)),
         ))
@@ -144,6 +146,14 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
     expect(carte).to_have_attribute("data-test-selection", "même carte")
     expect(page.get_by_text("Devant le 12", exact=True)).to_be_visible()
+    details = page.locator(".ia-terrain-details")
+    expect(details.get_by_text("Nom français", exact=True)).to_be_visible()
+    expect(details.get_by_text("Érable argenté", exact=True)).to_be_visible()
+    expect(details.get_by_text("Code de localisation", exact=True)).to_have_count(0)
+    expect(details.get_by_text("Distance du pavé", exact=True)).to_have_count(0)
+    expect(details.get_by_text("Distance de la ligne de rue", exact=True)).to_have_count(0)
+    expect(details.get_by_text("Interdiction de stationnement au relevé", exact=True)).to_be_visible()
+    expect(details.get_by_text("Mardi · 08:30-11:30", exact=True)).to_be_visible()
     intersection = page.get_by_text(f"{RUE_LONGUE}/MONKLAND", exact=True)
     expect(page.get_by_text("Intersection", exact=True)).to_be_visible()
     expect(intersection).to_be_visible()
@@ -295,39 +305,15 @@ def test_distance_openstreetmap_affichee_des_la_recherche(page, monkeypatch, tmp
     expect(trajet.get_by_role("button")).to_have_count(0)
 
 
-@pytest.mark.parametrize(("largeur", "latitude", "longitude", "titre", "coordonnees"), (
-    (390, 45.4593, -73.57002, "Érable argenté · nº 42", "Coordonnées de l’adresse · 45.459300, -73.570020"),
-    (1280, 45.44, -73.65, "Chêne rouge · nº 42", "Coordonnées de l’arbre · 45.440000, -73.650000"),
-), ids=("adresse", "arbre"))
-def test_position_centre_la_carte_sur_le_repere(page, largeur, latitude, longitude, titre, coordonnees):
-    page.set_viewport_size({"width": largeur, "height": 860})
-    page.context.grant_permissions(["geolocation"])
-    page.context.set_geolocation({"latitude": latitude, "longitude": longitude})
+def test_transit_sans_autorisation_gps_permet_la_recherche_manuelle(page):
+    page.add_init_script("""navigator.geolocation.watchPosition = (succes, erreur) => {
+        setTimeout(() => erreur({code: 1}), 0);
+        return 1;
+    };""")
     page.goto("/infoarbo/terrain")
-    page.get_by_role("button", name="Votre position").click()
-
-    expect(page.get_by_role("heading", name=titre)).to_be_visible()
-    expect(page.get_by_text(coordonnees)).to_be_visible()
-    assert set(parse_qs(urlsplit(page.url).query)) <= {"q", "selection"}
-    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
-    repere = carte.locator('path[fill="#a6192e"]')
-    expect(repere).to_be_visible()
-    assert repere.evaluate("""repere => {
-        const carte = repere.closest('[data-points-terrain]').getBoundingClientRect();
-        const point = repere.getBoundingClientRect();
-        return Math.abs((carte.left + carte.right) - (point.left + point.right)) < 4
-            && Math.abs((carte.top + carte.bottom) - (point.top + point.bottom)) < 4;
-    }""")
-    page.go_back()
-    expect(carte).to_have_count(0)
-    expect(page.get_by_role("combobox")).to_have_value("")
-
-
-def test_position_refusee_laisse_la_recherche_manuelle_disponible(page):
-    page.add_init_script("""navigator.geolocation.getCurrentPosition = (succes, erreur) => erreur({code: 1});""")
-    page.goto("/infoarbo/terrain")
-    page.get_by_role("button", name="Votre position").click()
-    expect(page.get_by_role("status")).to_contain_text("Autorise la localisation")
+    expect(page.get_by_role("button", name="Votre position", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Mode transit", exact=True).click()
+    expect(page.locator("[data-statut-gps]")).to_contain_text("Autorise la localisation")
     page.get_by_role("combobox").fill("42")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
@@ -378,6 +364,42 @@ def test_transit_suit_le_gps_et_accepte_une_destination(page):
     expect(carte.locator(".ia-terrain-etiquette a")).to_have_count(3)
     expect(page.get_by_role("region", name="Distance routière estimée")).to_contain_text("14 rue de l'Église")
     expect(page.get_by_role("button", name="Suivre ma position")).to_have_attribute("aria-pressed", "false")
+
+
+@pytest.mark.parametrize("recherche", ("", "?q=12+rue+de+l%27%C3%89glise"), ids=("carte-vide", "destination"))
+def test_transit_centre_la_carte_sur_le_gps_sans_arbre(page, recherche):
+    position = {"latitude": 45.50, "longitude": -73.60}
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation(position)
+    requetes_gps = []
+
+    def retenir_requete_gps(route):
+        if route.request.post_data_json["gps"]:
+            requetes_gps.append(route)
+        else:
+            route.continue_()
+
+    motif = "**/terrain/camionnage"
+    page.route(motif, retenir_requete_gps)
+    page.goto(f"/infoarbo/terrain{recherche}")
+    with page.expect_request(lambda requete: requete.url.endswith("/terrain/camionnage") and requete.post_data_json["gps"]):
+        page.get_by_role("button", name="Mode transit", exact=True).click()
+
+    carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
+    repere = carte.locator('path[fill="#a6192e"]')
+    expect(repere).to_be_visible()
+    expect(carte.locator(".ia-terrain-etiquette")).to_have_count(0)
+    cadre, point = carte.bounding_box(), repere.bounding_box()
+    for axe, dimension in (("x", "width"), ("y", "height")):
+        assert point[axe] + point[dimension] / 2 == pytest.approx(cadre[axe] + cadre[dimension] / 2, abs=2)
+
+    route_gps, = requetes_gps
+    assert {cle: route_gps.request.post_data_json[cle] for cle in position} == position
+    with page.expect_response(motif) as reponse:
+        route_gps.continue_()
+    assert reponse.value.json()["arbres"] == []
+    expect(page.locator("[data-camionnage]")).to_contain_text("Votre position")
+    expect(repere).to_be_visible()
 
 
 def test_transit_restaure_la_recherche_dans_l_historique(page):
@@ -462,6 +484,37 @@ def test_carte_propose_les_rues_et_filtre_apres_selection(page):
     lieu.press("Enter")
     expect(lieu).to_have_value("Rue de l’Église")
     expect(page.locator("#arbres-par-rue [role=status]").first).to_contain_text("1 arbres affichés")
+
+
+@pytest.mark.parametrize(("mode", "champ", "saisie", "attendus"), (
+    ("terrain", "Adresse ou numéro d’emplacement", "42", ["Emplacement nº 42", "42 avenue du Parc"]),
+    ("cartes", "Adresse ou numéro d’emplacement", "14 egl", ["14 rue de l'Église", "14 place de l'Église"]),
+    ("cartes", "Rue ou parc", "parc", ["Parc Wilson", "Parc du quartier"]),
+))
+def test_autocompletion_priorise_l_arrondissement_prefere(page, mode, champ, saisie, attendus):
+    page.goto("/infoarbo/options")
+    page.get_by_label("Arrondissement préféré").select_option("VER")
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page.get_by_role("status")).to_have_text("Options enregistrées.")
+
+    page.goto(f"/infoarbo/{mode}")
+    recherche = page.get_by_role("combobox", name=champ)
+    recherche.fill(saisie)
+    liste = recherche.get_attribute("aria-controls")
+    expect(page.locator(f"#{liste}").get_by_role("option")).to_have_text(attendus)
+
+
+def test_champ_rue_ou_parc_aligne_avec_les_selecteurs(page):
+    page.set_viewport_size({"width": 1280, "height": 860})
+    page.goto("/infoarbo/cartes")
+    controles = page.locator("#arbres-par-rue .ia-carte-controles")
+    lieu = controles.get_by_role("combobox", name="Rue ou parc")
+    expect(lieu).to_be_visible()
+    champ = lieu.bounding_box()
+    for nom in ("Arrondissement", "Essence", "Arbres remarquables"):
+        selecteur = controles.get_by_role("combobox", name=nom).bounding_box()
+        assert champ["y"] == pytest.approx(selecteur["y"], abs=1)
+        assert champ["height"] == pytest.approx(selecteur["height"], abs=1)
 
 
 @pytest.mark.parametrize("mode", ("terrain", "cartes"))
