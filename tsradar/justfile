@@ -27,6 +27,20 @@ init:
 importer *options:
     "{{tsradar}}" importer "$@"
 
+# Lance SDRTrunk avec les réglages du profil TSRadar.
+[positional-arguments]
+sdrtrunk *options:
+    "{{tsradar}}" sdrtrunk "$@"
+
+# Importe les captures terminées du dossier SDRTrunk.
+[positional-arguments]
+surveiller *options:
+    "{{tsradar}}" surveiller "$@"
+
+# Vérifie les identifiants Broadcastify Calls.
+broadcastify-verifier:
+    "{{tsradar}}" broadcastify-verifier
+
 # Lance l’aperçu web local.
 [positional-arguments]
 site port="5001":

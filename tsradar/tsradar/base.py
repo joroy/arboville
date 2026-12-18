@@ -45,7 +45,11 @@ def heure_surveillee(heure, debut, fin):
     return heure >= debut or heure < fin
 
 
-def enregistrer_capture(db, *, source, capture_utc, sha256, nom, type_audio, texte, contenu):
+def heures_valides(debut, fin):
+    return all(re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", heure) for heure in (debut, fin))
+
+
+def enregistrer_capture(db, *, source, capture_utc, sha256, nom, type_audio, texte, contenu, webhook=None):
     with db:
         db.execute(
             "INSERT INTO fichiers_audio VALUES (?, ?) ON CONFLICT (sha256) DO NOTHING",
@@ -75,6 +79,14 @@ def enregistrer_capture(db, *, source, capture_utc, sha256, nom, type_audio, tex
                 SELECT rowid, ? FROM captures_fts WHERE rowid = ? AND captures_fts MATCH ?
                 """,
                 (regle["id"], capture_id, expression),
+            )
+        if webhook is not None:
+            db.execute(
+                """
+                INSERT INTO livraisons_webhook (notification_id, destination)
+                SELECT id, ? FROM notifications WHERE capture_id = ?
+                """,
+                (webhook, capture_id),
             )
         return capture_id, True
 
@@ -114,7 +126,7 @@ def ajouter_regle(db, expression, debut, fin):
     expression = " ".join(unicodedata.normalize("NFC", expression).split())
     if not termes(expression):
         raise ValueError("Saisis un mot clé ou une expression.")
-    if not all(re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", heure) for heure in (debut, fin)):
+    if not heures_valides(debut, fin):
         raise ValueError("Saisis les deux heures au format HH:MM.")
     with db:
         db.execute(

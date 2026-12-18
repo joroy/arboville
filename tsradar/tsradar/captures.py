@@ -19,21 +19,41 @@ def horodatage_utc(valeur):
     return date.astimezone(UTC).isoformat(timespec="microseconds")
 
 
-def transcrire_audio(audio, modele, langue):
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError as erreur:
-        raise ValueError("Installe le moteur de transcription avec just deps-audio.") from erreur
+class Transcripteur:
+    def __init__(self, modele, langue):
+        self.modele = modele
+        self.langue = langue
+        self.whisper = None
 
-    try:
-        whisper = WhisperModel(modele, device="cpu", compute_type="int8")
-        segments, _ = whisper.transcribe(BytesIO(audio), language=langue, vad_filter=True)
-        return " ".join(segment.text.strip() for segment in segments).strip()
-    except Exception as erreur:
-        raise ValueError(f"La transcription audio a échoué. {erreur}") from erreur
+    def __call__(self, audio):
+        try:
+            from faster_whisper import WhisperModel
+        except ImportError as erreur:
+            raise ValueError("Installe le moteur de transcription avec just deps-audio.") from erreur
+
+        try:
+            if self.whisper is None:
+                self.whisper = WhisperModel(self.modele, device="cpu", compute_type="int8")
+            segments, _ = self.whisper.transcribe(BytesIO(audio), language=self.langue, vad_filter=True)
+            return " ".join(segment.text.strip() for segment in segments).strip()
+        except Exception as erreur:
+            raise ValueError(f"La transcription audio a échoué. {erreur}") from erreur
+
+
+def transcrire_audio(audio, modele, langue):
+    return Transcripteur(modele, langue)(audio)
 
 
 def importer_capture(base, audio, source, date, *, transcription=None, modele="base", langue="fr"):
+    def transcrire(contenu):
+        if transcription is not None:
+            return transcription.read_text(encoding="utf-8-sig").strip()
+        return transcrire_audio(contenu, modele, langue)
+
+    return importer_audio(base, audio, source, date, audio.read_bytes, transcrire)
+
+
+def importer_audio(base, audio, source, date, lire, transcrire, *, webhook=None):
     source = source.strip()
     if not source:
         raise ValueError("Indique la source de la capture.")
@@ -41,7 +61,7 @@ def importer_capture(base, audio, source, date, *, transcription=None, modele="b
     type_audio = TYPES_AUDIO.get(audio.suffix.lower())
     if type_audio is None:
         raise ValueError("Choisis un enregistrement WAV, MP3 ou M4A.")
-    contenu = audio.read_bytes()
+    contenu = lire()
     if not contenu:
         raise ValueError("L’enregistrement est vide.")
     empreinte = sha256(contenu).hexdigest()
@@ -50,12 +70,9 @@ def importer_capture(base, audio, source, date, *, transcription=None, modele="b
     if identifiant is not None:
         return identifiant, False
 
-    if transcription is None:
-        texte = transcrire_audio(contenu, modele, langue)
-    else:
-        texte = transcription.read_text(encoding="utf-8-sig").strip()
+    texte = transcrire(contenu)
     with connexion(base) as db:
         return enregistrer_capture(
             db, source=source, capture_utc=capture_utc, sha256=empreinte,
-            nom=audio.name, type_audio=type_audio, texte=texte, contenu=contenu,
+            nom=audio.name, type_audio=type_audio, texte=texte, contenu=contenu, webhook=webhook,
         )

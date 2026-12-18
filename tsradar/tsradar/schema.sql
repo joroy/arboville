@@ -43,4 +43,15 @@ CREATE TABLE IF NOT EXISTS notifications (
     UNIQUE (capture_id, regle_id)
 );
 
+CREATE TABLE IF NOT EXISTS livraisons_webhook (
+    notification_id INTEGER PRIMARY KEY REFERENCES notifications (id),
+    destination TEXT NOT NULL,
+    cle TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
+    prochain_essai REAL NOT NULL DEFAULT 0,
+    envoyee_utc TEXT
+);
+
+CREATE INDEX IF NOT EXISTS livraisons_webhook_attente
+    ON livraisons_webhook (destination, prochain_essai) WHERE envoyee_utc IS NULL;
+
 COMMIT;

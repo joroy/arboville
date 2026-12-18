@@ -1,10 +1,18 @@
 import argparse
+import logging
+import math
 import os
 from pathlib import Path
 import sqlite3
 
 from .base import initialiser
 from .captures import importer_capture
+from .sdrtrunk import dossier_enregistrements, lancer_sdrtrunk, profil_sdrtrunk
+
+
+def options_transcription(commande):
+    commande.add_argument("--modele", default="base", help="modèle Whisper ou son chemin local")
+    commande.add_argument("--langue", default="fr", help="langue audio (fr par défaut, auto pour détecter)")
 
 
 def main(argv=None):
@@ -20,13 +28,41 @@ def main(argv=None):
     importer.add_argument("--source", required=True, help="nom de la source radio")
     importer.add_argument("--date", required=True, help="horodatage ISO 8601 avec décalage UTC")
     importer.add_argument("--transcription", type=Path, help="fichier texte UTF-8 à importer")
-    importer.add_argument("--modele", default="base", help="modèle Whisper ou son chemin local")
-    importer.add_argument("--langue", default="fr", help="langue audio (fr par défaut, auto pour détecter)")
+    options_transcription(importer)
+    sdrtrunk = commandes.add_parser("sdrtrunk", help="lancer SDRTrunk avec le profil de TSRadar")
+    sdrtrunk.add_argument(
+        "--lanceur", default=os.environ.get("TSRADAR_SDRTRUNK", "sdr-trunk"),
+        help="exécutable SDRTrunk (ou variable TSRADAR_SDRTRUNK)",
+    )
+    sdrtrunk.add_argument("--profil", type=Path, default=profil_sdrtrunk(), help="répertoire du profil SDRTrunk")
+    sdrtrunk.add_argument("--sans-interface", action="store_true", help="démarrer la liste configurée sans fenêtre")
+    surveillance = commandes.add_parser("surveiller", help="importer les captures terminées de SDRTrunk")
+    surveillance.add_argument("--config", type=Path, default=Path("data/collecte.toml"), help="filtres de collecte")
+    surveillance.add_argument("--dossier", type=Path, default=dossier_enregistrements(), help="dossier des enregistrements")
+    surveillance.add_argument("--fuseau", default="UTC", help="fuseau des horodatages dans les noms")
+    surveillance.add_argument("--intervalle", type=float, default=3, help="secondes entre les vérifications")
+    surveillance.add_argument("--stabilite", type=float, default=5, help="secondes depuis la dernière écriture")
+    surveillance.add_argument("--une-fois", action="store_true", help="effectuer une seule vérification")
+    surveillance.set_defaults(webhook_url=os.environ.get("TSRADAR_WEBHOOK_URL", ""))
+    options_transcription(surveillance)
+    commandes.add_parser("broadcastify-verifier", help="vérifier les identifiants du nœud Broadcastify Calls")
     site = commandes.add_parser("site", help="démarrer l’aperçu web local")
     site.add_argument("--port", type=int, default=5001, choices=range(1, 65536), metavar="PORT")
     args = cli.parse_args(argv)
 
     try:
+        if args.commande == "sdrtrunk":
+            lancer_sdrtrunk(args.lanceur, args.profil, args.sans_interface)
+            return
+        if args.commande == "broadcastify-verifier":
+            from .diffusion import verifier_broadcastify
+
+            verifier_broadcastify(
+                os.environ.get("TSRADAR_BROADCASTIFY_SYSTEM_ID", ""),
+                os.environ.get("TSRADAR_BROADCASTIFY_API_KEY", ""),
+            )
+            print("Identifiants Broadcastify Calls validés.")
+            return
         initialiser(args.base)
         if args.commande == "init":
             print(f"Base initialisée dans {args.base}")
@@ -41,6 +77,17 @@ def main(argv=None):
             from .web import creer_app
 
             creer_app(args.base).run(host="127.0.0.1", port=args.port)
+        if args.commande == "surveiller":
+            from .surveillance import surveiller
+
+            if not math.isfinite(args.intervalle) or args.intervalle <= 0:
+                raise ValueError("L’intervalle entre les vérifications doit être positif et fini.")
+            if not math.isfinite(args.stabilite) or args.stabilite < 0:
+                raise ValueError("Le délai de stabilisation doit être positif ou nul et fini.")
+            logging.basicConfig(level=logging.INFO, format="%(message)s")
+            surveiller(args.base, args)
+    except KeyboardInterrupt:
+        cli.exit(130)
     except (OSError, OverflowError, ValueError, sqlite3.Error) as erreur:
         cli.exit(1, f"tsradar — {erreur}\n")
 
