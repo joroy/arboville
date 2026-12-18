@@ -1,5 +1,4 @@
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 import fcntl
 import logging
@@ -7,11 +6,11 @@ import re
 import sqlite3
 from stat import S_ISREG
 import time
-import tomllib
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .base import MONTREAL, heure_surveillee, heures_valides
+from .base import MONTREAL, heure_surveillee
 from .captures import TYPES_AUDIO, Transcripteur, importer_audio
+from .configuration import charger_configuration, lire_sources
 from .diffusion import destination_webhook, envoyer_notifications
 
 
@@ -19,41 +18,6 @@ LOGGER = logging.getLogger(__name__)
 NOM_CAPTURE = re.compile(r"([0-9]{8}_[0-9]{6})_?(.+)")
 SEP_SOURCE = re.compile(r"_TO_|_FROM_|_TONES(?:_|$)|_V[0-9]+$")
 DESTINATION = re.compile(r"_TO_(.+?)(?=_FROM_|_TONES(?:_|$)|_V[0-9]+$|$)")
-
-
-@dataclass(frozen=True)
-class Source:
-    nom: str
-    prefixe: str
-    destinations: frozenset[str]
-    debut: str
-    fin: str
-
-
-def charger_sources(config):
-    with config.open("rb") as fichier:
-        entrees = tomllib.load(fichier).get("sources")
-    if not isinstance(entrees, list) or not entrees:
-        raise ValueError("Ajoute au moins une section [[sources]] dans la configuration de collecte.")
-    sources = []
-    for numero, entree in enumerate(entrees, start=1):
-        if not isinstance(entree, dict) or entree.keys() - {"nom", "prefixe", "destinations", "debut", "fin"}:
-            raise ValueError(f"Champs inconnus dans la source {numero}.")
-        nom, prefixe = (entree.get(cle, "") for cle in ("nom", "prefixe"))
-        destinations = entree.get("destinations", [])
-        debut, fin = (entree.get(cle, "00:00") for cle in ("debut", "fin"))
-        if not all(isinstance(v, str) and v.strip() for v in (nom, prefixe)):
-            raise ValueError(f"Renseigne le nom et le préfixe de la source {numero}.")
-        if not isinstance(destinations, list) or not all(
-            isinstance(v, str) and v.strip() for v in destinations
-        ):
-            raise ValueError(f"Les destinations de la source {numero} doivent être des chaînes.")
-        if not all(isinstance(v, str) for v in (debut, fin)) or not heures_valides(debut, fin):
-            raise ValueError(f"Utilise le format HH:MM pour les heures de la source {numero}.")
-        sources.append(
-            Source(nom.strip(), prefixe.strip(), frozenset(v.strip() for v in destinations), debut, fin)
-        )
-    return sources
 
 
 def selectionner_capture(audio, sources, fuseau):
@@ -66,7 +30,7 @@ def selectionner_capture(audio, sources, fuseau):
     identifiant = destination[1] if destination else None
     candidates = [
         source for source in sources
-        if source.prefixe == prefixe and (not source.destinations or identifiant in source.destinations)
+        if source.prefixe == prefixe and source.accepte(identifiant)
     ]
     if not candidates:
         return None
@@ -152,7 +116,7 @@ def verrou_collecte(base):
 
 
 def surveiller(base, args):
-    sources = charger_sources(args.config)
+    sources = lire_sources(charger_configuration(args.config))
     try:
         fuseau = ZoneInfo(args.fuseau)
     except (ValueError, ZoneInfoNotFoundError) as erreur:

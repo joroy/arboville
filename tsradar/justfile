@@ -6,17 +6,17 @@ tsradar := "venv/bin/tsradar"
 default:
     @just --list
 
-[private]
-venv:
-    "{{python}}" -m pip --version >/dev/null 2>&1 || python3 -m venv venv
-
 # Installe TSRadar, pytest et Ruff dans l’environnement local.
-deps: venv
-    "{{python}}" -m pip install -e '.[test]'
+deps:
+    bash deps.sh python
 
 # Ajoute le moteur de transcription locale.
-deps-audio: venv
-    "{{python}}" -m pip install -e '.[audio,test]'
+deps-audio:
+    bash deps.sh audio
+
+# Installe SDRTrunk et son Java dans data/outils.
+deps-sdrtrunk:
+    bash deps.sh sdrtrunk
 
 # Initialise la base locale.
 init:
@@ -31,6 +31,11 @@ importer *options:
 [positional-arguments]
 sdrtrunk *options:
     "{{tsradar}}" sdrtrunk "$@"
+
+# Génère une liste de lecture P25 avec les talkgroups de la configuration.
+[positional-arguments]
+playlist-sdrtrunk *options:
+    "{{tsradar}}" playlist-sdrtrunk "$@"
 
 # Importe les captures terminées du dossier SDRTrunk.
 [positional-arguments]

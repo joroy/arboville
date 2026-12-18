@@ -1,0 +1,20 @@
+# SERAM, site 002. Références RadioReference dans le README.
+[sdrtrunk]
+systeme = "SERAM"
+site = "Travaux-Publics-Simulcast"
+canal = "CDN-NDG"
+modulation = "LSM"
+frequences_hz = [
+    853712500, 857150000, 857225000, 857425000, 857587500, 857675000,
+    857950000, 857975000, 859437500, 859675000, 862887500,
+]
+
+[[sources]]
+nom = "CDN–NDG · Annonces"
+prefixe = "SERAM_Travaux-Publics-Simulcast_T-CDN-NDG"
+talkgroups = [63320]
+
+[[sources]]
+nom = "CDN–NDG · Travaux publics"
+prefixe = "SERAM_Travaux-Publics-Simulcast_T-CDN-NDG"
+plages_talkgroups = [[63321, 63325]]

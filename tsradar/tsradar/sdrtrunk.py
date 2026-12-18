@@ -12,11 +12,13 @@ def dossier_enregistrements():
 
 
 def lancer_sdrtrunk(lanceur, profil, sans_interface):
+    if lanceur is None:
+        lanceur = which("./data/outils/sdrtrunk/bin/sdr-trunk") or "sdr-trunk"
     if "/" in lanceur or lanceur.startswith("~"):
         lanceur = str(Path(lanceur).expanduser().resolve())
     chemin = which(lanceur)
     if chemin is None:
-        raise ValueError("Lanceur SDRTrunk introuvable. Indique son chemin avec --lanceur.")
+        raise ValueError("Lanceur SDRTrunk introuvable. Lance just deps-sdrtrunk ou indique son chemin avec --lanceur.")
     profil = profil.expanduser().resolve()
     if '"' in str(profil):
         raise ValueError("Le chemin du profil SDRTrunk doit être dépourvu de guillemets doubles.")

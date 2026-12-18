@@ -2,6 +2,7 @@
 [[sources]]
 nom = "Équipe de test"
 prefixe = "Essai_Atelier_TRAFFIC"
-destinations = ["7000"]
+talkgroups = [7000]
+# plages_talkgroups = [[7002, 7005]]
 debut = "07:00"
 fin = "17:00"

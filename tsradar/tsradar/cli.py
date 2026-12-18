@@ -31,11 +31,16 @@ def main(argv=None):
     options_transcription(importer)
     sdrtrunk = commandes.add_parser("sdrtrunk", help="lancer SDRTrunk avec le profil de TSRadar")
     sdrtrunk.add_argument(
-        "--lanceur", default=os.environ.get("TSRADAR_SDRTRUNK", "sdr-trunk"),
+        "--lanceur", default=os.environ.get("TSRADAR_SDRTRUNK"),
         help="exécutable SDRTrunk (ou variable TSRADAR_SDRTRUNK)",
     )
     sdrtrunk.add_argument("--profil", type=Path, default=profil_sdrtrunk(), help="répertoire du profil SDRTrunk")
     sdrtrunk.add_argument("--sans-interface", action="store_true", help="démarrer la liste configurée sans fenêtre")
+    playlist = commandes.add_parser("playlist-sdrtrunk", help="exporter une liste de lecture P25 avec ses talkgroups")
+    playlist.add_argument("--config", type=Path, default=Path("data/collecte.toml"), help="configuration de collecte")
+    playlist.add_argument(
+        "--sortie", type=Path, default=Path("data/tsradar-sdrtrunk.xml"), help="fichier de liste de lecture à générer",
+    )
     surveillance = commandes.add_parser("surveiller", help="importer les captures terminées de SDRTrunk")
     surveillance.add_argument("--config", type=Path, default=Path("data/collecte.toml"), help="filtres de collecte")
     surveillance.add_argument("--dossier", type=Path, default=dossier_enregistrements(), help="dossier des enregistrements")
@@ -53,6 +58,12 @@ def main(argv=None):
     try:
         if args.commande == "sdrtrunk":
             lancer_sdrtrunk(args.lanceur, args.profil, args.sans_interface)
+            return
+        if args.commande == "playlist-sdrtrunk":
+            from .playlist import exporter_playlist
+
+            exporter_playlist(args.config, args.sortie)
+            print(f"Liste de lecture SDRTrunk prête dans {args.sortie.resolve()}.")
             return
         if args.commande == "broadcastify-verifier":
             from .diffusion import verifier_broadcastify

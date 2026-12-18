@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import time
 from types import SimpleNamespace
+from xml.etree import ElementTree as XML
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +15,8 @@ import pytest
 from tsradar import diffusion, sdrtrunk, surveillance
 from tsradar.base import ajouter_regle, connexion, initialiser
 from tsradar.cli import main
+from tsradar.configuration import charger_configuration, lire_sources
+from tsradar.playlist import TYPE_XML
 
 
 @pytest.fixture
@@ -51,7 +54,7 @@ def collecte(tmp_path):
 )
 def test_selection_sdrtrunk(collecte, nom, attendu):
     _, config, _ = collecte
-    selection = surveillance.selectionner_capture(Path(nom), surveillance.charger_sources(config), UTC)
+    selection = surveillance.selectionner_capture(Path(nom), lire_sources(charger_configuration(config)), UTC)
     assert selection == (("Équipe de test", attendu) if attendu is not None else None)
 
 
@@ -59,7 +62,113 @@ def test_selection_refuse_une_heure_locale_ambigue(collecte):
     _, config, _ = collecte
     audio = Path("20261101_011500_Essai_Atelier_TRAFFIC__TO_7000.wav")
     with pytest.raises(ValueError, match="Heure ambiguë"):
-        surveillance.selectionner_capture(audio, surveillance.charger_sources(config), ZoneInfo("America/Toronto"))
+        surveillance.selectionner_capture(
+            audio, lire_sources(charger_configuration(config)), ZoneInfo("America/Toronto"),
+        )
+
+
+CONFIG_CDN_NDG = Path(__file__).resolve().parents[1] / "collecte.cdn-ndg.toml"
+
+
+@pytest.mark.parametrize(
+    "destination,libelle",
+    [
+        ("63319", None),
+        ("63320", "CDN–NDG · Annonces"),
+        ("063320", "CDN–NDG · Annonces"),
+        ("63321", "CDN–NDG · Travaux publics"),
+        ("63325", "CDN–NDG · Travaux publics"),
+        ("63326", None),
+        ("63160", None),
+        (None, None),
+    ],
+)
+def test_selection_cdn_ndg(destination, libelle):
+    sources = lire_sources(charger_configuration(CONFIG_CDN_NDG))
+    suffixe = f"_TO_{destination}_FROM_100" if destination else "_FROM_100"
+    audio = Path(f"20261219_040000_SERAM_Travaux-Publics-Simulcast_T-CDN-NDG_{suffixe}.wav")
+    selection = surveillance.selectionner_capture(audio, sources, UTC)
+    assert selection == ((libelle, "2026-12-19T04:00:00+00:00") if libelle else None)
+    autre_site = audio.with_name(audio.name.replace("Travaux-Publics-Simulcast", "Autre-Site"))
+    assert surveillance.selectionner_capture(autre_site, sources, UTC) is None
+
+
+@pytest.mark.parametrize(
+    "filtres",
+    [
+        {"talkgroups": [True]},
+        {"talkgroups": [65536]},
+        {"talkgroups": []},
+        {"plages_talkgroups": [[2, 1]]},
+        {"plages_talkgroups": [[1, 2, 3]]},
+        {"plages_talkgroups": ["1-3"]},
+    ],
+)
+def test_refuse_des_talkgroups_invalides(filtres):
+    with pytest.raises(ValueError, match="talkgroup"):
+        lire_sources({"sources": [{"nom": "Essai", "prefixe": "Site", **filtres}]})
+
+
+def test_union_des_talkgroups_et_des_destinations():
+    source, = lire_sources({"sources": [{
+        "nom": "Essai", "prefixe": "Site", "destinations": ["TACTIQUE"],
+        "talkgroups": [10], "plages_talkgroups": [[20, 25], [22, 26]],
+    }]})
+    valeurs = ["TACTIQUE", "10", "19", "20", "24", "26", "27", None]
+    assert [valeur for valeur in valeurs if source.accepte(valeur)] == ["TACTIQUE", "10", "20", "24", "26"]
+
+
+def test_export_playlist_cdn_ndg(tmp_path):
+    sortie = tmp_path / "playlist.xml"
+    args = ["playlist-sdrtrunk", "--config", str(CONFIG_CDN_NDG), "--sortie", str(sortie)]
+    main(args)
+    initiale = sortie.stat().st_mtime_ns
+    main(args)
+    assert sortie.stat().st_mtime_ns == initiale
+
+    playlist = XML.parse(sortie).getroot()
+    canal, = playlist.findall("channel")
+    assert canal.attrib == {
+        "system": "SERAM", "site": "Travaux-Publics-Simulcast", "name": "CDN-NDG", "enabled": "false",
+    }
+    assert canal.findtext("alias_list_name") == "TSRadar"
+    assert canal.find("decode_configuration").get("modulation") == "CQPSK"
+    assert len(canal.findall("source_configuration/frequency")) == 11
+    alias, = playlist.findall("alias[@list='TSRadar']")
+    plage, recorder = alias.findall("id")
+    assert plage.attrib == {TYPE_XML: "talkgroupRange", "protocol": "APCO25", "min": "63320", "max": "63325"}
+    assert recorder.get(TYPE_XML) == "record"
+    assert playlist.findall("stream") == []
+
+
+def test_surveillance_du_profil_cdn_ndg(tmp_path, monkeypatch):
+    base = tmp_path / "captures.sqlite3"
+    dossier = tmp_path / "recordings"
+    dossier.mkdir()
+    for groupe in (63319, 63320, 63326):
+        nom = f"20261219_040000_SERAM_Travaux-Publics-Simulcast_T-CDN-NDG__TO_{groupe}_FROM_100.wav"
+        (dossier / nom).write_bytes(f"Audio synthétique {groupe}".encode())
+    final = dossier / "20261219_040000_SERAM_Travaux-Publics-Simulcast_T-CDN-NDG__TO_63323_FROM_100.wav"
+    temporaire = final.with_suffix(".wav.part")
+    temporaire.write_bytes("Audio synthétique 63323".encode())
+    monkeypatch.delenv("TSRADAR_WEBHOOK_URL", raising=False)
+    monkeypatch.setattr(surveillance, "Transcripteur", lambda *_: lambda contenu: contenu.decode())
+    args = [
+        "--base", str(base), "surveiller", "--config", str(CONFIG_CDN_NDG), "--dossier", str(dossier),
+        "--stabilite", "0", "--une-fois",
+    ]
+    main(args)
+    with connexion(base) as db:
+        assert [capture["source"] for capture in db.execute("SELECT source FROM captures")] == ["CDN–NDG · Annonces"]
+    temporaire.rename(final)
+    main(args)
+    main(args)
+    with connexion(base) as db:
+        captures = db.execute("SELECT source, texte FROM captures ORDER BY id").fetchall()
+    assert [tuple(capture) for capture in captures] == [
+        ("CDN–NDG · Annonces", "Audio synthétique 63320"),
+        ("CDN–NDG · Travaux publics", "Audio synthétique 63323"),
+    ]
 
 
 def test_import_automatique_et_livraison_a_la_relance(collecte, monkeypatch):
@@ -160,6 +269,27 @@ def test_lanceur_avec_profil_isole(tmp_path, monkeypatch):
     main(["sdrtrunk", "--sans-interface"])
     assert profil.is_dir()
     assert sdrtrunk.dossier_enregistrements() == profil / "SDRTrunk" / "recordings"
+
+
+@pytest.mark.parametrize("avec_distribution", [True, False])
+def test_lanceur_choisit_la_distribution_locale(tmp_path, monkeypatch, avec_distribution):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TSRADAR_SDRTRUNK", raising=False)
+    bin_systeme = tmp_path / "bin"
+    bin_systeme.mkdir()
+    systeme = bin_systeme / "sdr-trunk"
+    systeme.touch(mode=0o700)
+    monkeypatch.setenv("PATH", str(bin_systeme))
+    local = tmp_path / "data" / "outils" / "sdrtrunk" / "bin" / "sdr-trunk"
+    if avec_distribution:
+        local.parent.mkdir(parents=True)
+        local.touch(mode=0o700)
+    appels = []
+    monkeypatch.setattr(sdrtrunk.os, "execve", lambda chemin, *_: appels.append(chemin))
+
+    main(["sdrtrunk"])
+
+    assert appels == [str(local if avec_distribution else systeme)]
 
 
 @pytest.mark.parametrize("corps,valide", [(b"OK\n", True), (b"ERROR", False)])

@@ -40,7 +40,7 @@ Depuis `tsradar/`, avec `just` et Python 3.11 ou plus récent, lance cette comma
 just deps
 ```
 
-Sur Ubuntu, installe le paquet `python3-venv` si le module `venv` manque. L’installation utilise une version de SQLite avec FTS5 et télécharge les dépendances déclarées dans [pyproject.toml](pyproject.toml). `just deps` peut être relancée. Elle prépare `venv/` et installe Flask, pytest, Ruff et la commande `tsradar`.
+Sur Ubuntu, installe le paquet `python3-venv` si le module `venv` manque. La recette appelle [deps.sh](deps.sh), qui prépare `venv/` et installe Flask, pytest, Ruff et la commande `tsradar` à partir de [pyproject.toml](pyproject.toml). Python doit disposer de SQLite avec FTS5. `just deps` peut être relancée.
 
 Pour transcrire les enregistrements, lance aussi `just deps-audio`. Le modèle multilingue `base` de Faster Whisper est téléchargé à la première utilisation. Une fois le modèle disponible, la transcription s’exécute localement. Pour utiliser un modèle déjà installé, passe son chemin avec `--modele`. [Chargement des modèles Faster Whisper](https://github.com/SYSTRAN/faster-whisper#model-conversion)
 
@@ -59,18 +59,22 @@ La base conserve l’audio, son empreinte SHA-256, la source, l’heure UTC et l
 
 ### SDRTrunk et clés RTL-SDR
 
-Sur Linux, extrais la distribution SDRTrunk 1.1.0 adaptée à ta machine et lance-la depuis `tsradar/`. Indique le chemin de son exécutable ou ajoute son dossier `bin/` au `PATH`. [Distribution SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/releases/tag/v1.1.0)
+Sur Linux x86_64 ou aarch64, lance ces commandes depuis `tsradar/` après `just deps`.
 
 ```sh
-export TSRADAR_SDRTRUNK="/chemin/vers/sdrtrunk/bin/sdr-trunk"
+just deps-sdrtrunk
 just sdrtrunk
 ```
 
-La recette utilise le profil `data/sdrtrunk/`, règle le fuseau de SDRTrunk sur UTC et conserve la liste de lecture, les réglages et les enregistrements de ce profil entre les démarrages. Le dossier d’enregistrements par défaut est `data/sdrtrunk/SDRTrunk/recordings/`. Définis `TSRADAR_PROFIL_SDRTRUNK` pour employer un autre profil dans les deux recettes `just sdrtrunk` et `just surveiller`.
+La recette `just deps-sdrtrunk` utilise `curl`, `unzip`, `sha256sum` et `flock` pour installer SDRTrunk 1.1.0 dans `data/outils/`. Elle vérifie l’empreinte SHA-256 avant d’extraire l’archive officielle et réutilise la distribution en place à la relance. SDRTrunk utilise le Java livré dans l’archive. L’installation se fait dans le projet avec les droits du compte courant. [Archives et empreintes SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/releases/tag/v1.1.0) · [Java inclus dans la distribution](https://github.com/DSheirer/sdrtrunk/wiki/Getting-Started)
+
+`just sdrtrunk` utilise `data/outils/sdrtrunk/bin/sdr-trunk` si le lanceur y est installé. Il cherche ensuite `sdr-trunk` dans le `PATH`. Pour choisir une installation précise, passe `--lanceur "/chemin/vers/bin/sdr-trunk"` ou définis `TSRADAR_SDRTRUNK`.
+
+La recette utilise le profil `data/sdrtrunk/`, règle le fuseau de SDRTrunk sur UTC et conserve la liste de lecture, les réglages et les enregistrements de ce profil entre les démarrages. Le dossier habituel `~/SDRTrunk/recordings/` correspond à `data/sdrtrunk/SDRTrunk/recordings/` dans ce profil. Définis `TSRADAR_PROFIL_SDRTRUNK` pour employer un autre profil dans les deux recettes `just sdrtrunk` et `just surveiller`. Si tu changes **Recordings** dans **Settings > Data > Storage**, indique aussi ce dossier à `just surveiller --dossier "/chemin/vers/recordings"`. [Réglages de stockage de SDRTrunk](https://github.com/DSheirer/sdrtrunk/wiki/Settings#storage)
 
 1. Branche une clé RTL-SDR et vérifie sa présence dans **Tuners**. Pour en utiliser deux, branche la seconde et vérifie que les deux s’affichent avec leurs identifiants. Au besoin, installe les règles udev adaptées à tes clés. [Réglages des récepteurs SDRTrunk](https://github.com/DSheirer/sdrtrunk/wiki/Tuners)
-2. Dans **Playlist Editor**, importe ou crée une liste de lecture pour les canaux autorisés. Choisis le décodeur et l’alias correspondant. Active **Auto-Start** pour les canaux à démarrer automatiquement et **Record** pour les alias à enregistrer. Le codec vocal JMBE est requis pour certains protocoles numériques. [Éditeur de listes de lecture](https://github.com/DSheirer/sdrtrunk/wiki/Playlist-Editor) · [Enregistrement par alias](https://github.com/DSheirer/sdrtrunk/wiki/How-To-Guides#how-to-record-audio)
-3. Fais un essai avec un appel de test autorisé et vérifie que SDRTrunk produit un WAV ou un MP3 lisible dans **Audio Recordings**. Avec deux clés, répète l’essai dans la configuration utilisée et vérifie quel récepteur est associé aux canaux. Après ce réglage, `just sdrtrunk --sans-interface` lance le même profil en mode console.
+2. Dans **Playlist Editor**, importe ou crée une liste de lecture pour les canaux autorisés. Associe la liste d’alias au canal dans **Channels** et active **Record** pour les alias à enregistrer. Pour le P25, installe JMBE depuis **Settings > Radio > Audio Codecs > Create Library**. Dans **Settings > Audio > Recording**, choisis MP3, le format par défaut, ou WAVE pour **Audio recording format**. [Installation de JMBE](https://github.com/DSheirer/sdrtrunk/wiki/How-To-Guides#how-to-install-the-jmbe-audio-library) · [Formats audio de SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/blob/v1.1.0/src/main/java/io/github/dsheirer/gui/settings/record/RecordingSettingsPage.java)
+3. Fais un essai avec un appel de test autorisé et vérifie que SDRTrunk produit un WAV ou un MP3 lisible dans **Audio Recordings**. Avec deux clés, répète l’essai dans la configuration utilisée et vérifie quel récepteur est associé aux canaux. Active **Auto-Start** pour les canaux à démarrer automatiquement avec `just sdrtrunk --sans-interface`.
 
 ### Collecte automatique
 
@@ -83,11 +87,32 @@ just surveiller --une-fois
 just surveiller
 ```
 
-Avec `20261218_143500_Essai_Atelier_TRAFFIC__TO_7000_FROM_100.wav`, le préfixe est `Essai_Atelier_TRAFFIC` et la destination est `7000`. Chaque entrée `[[sources]]` associe un préfixe exact à un nom de source affiché et, facultativement, à une liste de destinations. Sans liste de destinations, le filtre couvre toutes les destinations du préfixe. La première entrée qui correspond au fichier et à l’heure l’emporte. Les plages quotidiennes utilisent l’heure de Montréal, avec le début inclus et la fin exclue. Deux heures identiques couvrent toute la journée.
+Avec `20261218_143500_Essai_Atelier_TRAFFIC__TO_7000_FROM_100.wav`, le préfixe est `Essai_Atelier_TRAFFIC` et la destination est `7000`. Chaque entrée `[[sources]]` associe un préfixe exact à un nom de source affiché et, facultativement, à un filtre de destinations. La première entrée qui correspond au fichier et à l’heure l’emporte. Les plages quotidiennes utilisent l’heure de Montréal, avec le début inclus et la fin exclue. Deux heures identiques couvrent toute la journée.
 
-SDRTrunk 1.1.0 inscrit dans le nom du fichier l’heure à laquelle il commence à écrire l’enregistrement après l’appel. TSRadar retient cet horodatage pour l’import automatique, les filtres et les règles de surveillance. L’import manuel permet de fournir l’heure de début exacte lorsqu’elle est connue. Pour lire les noms d’un ancien dossier créé dans un autre fuseau, indique-le avec `--fuseau`. [Nommage des fichiers SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/blob/v1.1.0/src/main/java/io/github/dsheirer/record/AudioRecordingManager.java)
+Pour les talkgroups P25, renseigne `talkgroups = [7000, 7001]` pour des identifiants précis et `plages_talkgroups = [[7003, 7006]]` pour une plage inclusive. Les deux listes peuvent se combiner. Les identifiants sont des entiers décimaux de 1 à 65 535. Le champ `destinations = ["7000"]` permet toujours de filtrer une destination textuelle exacte. Quand ces champs sont absents, le filtre s’applique à toutes les destinations du préfixe.
+
+SDRTrunk 1.1.0 attend la fin de la transmission, puis écrit le MP3 ou le WAV directement sous son nom définitif dans `recordings/`. Le nom contient l’heure d’export, que TSRadar retient pour l’import automatique, les filtres et les règles. L’import manuel permet de fournir l’heure de début exacte lorsqu’elle est connue. Pour un dossier créé dans un autre fuseau, indique-le avec `--fuseau`. [Clôture et nommage dans SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/blob/v1.1.0/src/main/java/io/github/dsheirer/record/AudioRecordingManager.java) · [Écriture du MP3 et du WAV](https://github.com/DSheirer/sdrtrunk/blob/v1.1.0/src/main/java/io/github/dsheirer/record/AudioSegmentRecorder.java)
 
 `just surveiller` examine le dossier toutes les trois secondes. Il attend cinq secondes depuis la dernière modification d’un fichier et reporte l’import si le fichier change pendant la lecture. Quand le récepteur écrit plus lentement, règle le délai avec `--stabilite`. `--dossier` et `--config` permettent d’indiquer un autre dossier et un autre fichier TOML. `--une-fois` effectue un passage sur les captures déjà stabilisées. Une relance réutilise les captures présentes. Les filtres de TSRadar contrôlent l’import dans SQLite. Les alias **Record** de SDRTrunk contrôlent l’écriture des fichiers audio sur disque.
+
+La surveillance lit les fichiers audio du premier niveau dont le nom correspond aux filtres. Elle ignore les fichiers temporaires `.part` et les fichiers `.iq`. Le manuel en ligne décrit aussi des options plus récentes pour l’organisation des enregistrements. Si ton édition affiche ces options, choisis **No subfolders** et garde **Record all calls** désactivé pour filtrer l’enregistrement par alias. [Réglages d’enregistrement du manuel en ligne](https://github.com/DSheirer/sdrtrunk/wiki/Settings#recording)
+
+### Profil CDN–NDG sur le SERAM
+
+Le fichier [collecte.cdn-ndg.toml](collecte.cdn-ndg.toml) sélectionne le talkgroup `63320` pour les annonces et la plage `63321–63325` pour les travaux publics. Il inclut les fréquences de contrôle publiées pour le site **002 Travaux Publics Simulcast**. Le profil utilise un décodeur P25 avec contrôle FDMA et modulation simulcast LSM. [Groupes de discussion du SERAM](https://www.radioreference.com/db/sid/8086) · [Site 002](https://www.radioreference.com/db/site/24313)
+
+```sh
+just playlist-sdrtrunk --config collecte.cdn-ndg.toml --sortie data/cdn-ndg.xml
+just sdrtrunk
+```
+
+Dans **Playlist Editor > Playlists** de SDRTrunk 1.1.0, clique sur **Add** et choisis `data/cdn-ndg.xml`, puis **Select**. Le canal est créé avec **Auto-Start** désactivé. Dans **Channels**, sélectionne **CDN-NDG** et lance **Play** pour essayer la réception. La liste d’alias **TSRadar** active **Record** pour les six talkgroups configurés. [Listes de lecture de SDRTrunk 1.1.0](https://github.com/DSheirer/sdrtrunk/blob/v1.1.0/src/main/java/io/github/dsheirer/gui/playlist/manager/PlaylistManagerEditor.java) · [Enregistrement par alias](https://github.com/DSheirer/sdrtrunk/wiki/How-To-Guides#how-to-record-audio)
+
+```sh
+just surveiller --config collecte.cdn-ndg.toml
+```
+
+Pour personnaliser le profil, copie le TOML dans `data/` et utilise la copie avec les deux commandes. La section `[sdrtrunk]` définit les libellés du canal et les fréquences de contrôle en hertz. L’export prend les talkgroups des sources qui correspondent au préfixe d’enregistrement de ce canal et regroupe les plages contiguës ou chevauchantes. Les heures dans `[[sources]]` s’appliquent à l’import dans TSRadar. Après une modification, ferme SDRTrunk avant de régénérer un XML qu’il utilise, puis relance le récepteur et la surveillance.
 
 ### Notifications externes
 
