@@ -39,7 +39,7 @@ installer_python() {
 }
 
 geographie=('shapely>=2.1,<3' 'pyproj>=3,<4' 'ijson>=3,<4')
-tests_python=(openpyxl 'Flask>=2.2,<4' pytest "${geographie[@]}")
+tests_python=(openpyxl 'Flask>=2.2,<4' pytest 'ruff>=0.17,<0.18' "${geographie[@]}")
 case "$1" in
     graphiques) installer_python ;;
     tests) installer_python "${tests_python[@]}" ;;

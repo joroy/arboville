@@ -35,6 +35,8 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 
 - Respecte `.editorconfig`, notamment l’indentation de quatre espaces,
   l’encodage UTF-8 et les fins de ligne LF.
+- Vérifie les changements Python avec Ruff en lançant `just lint` depuis
+  `infoarbo/`.
 - Écris les requêtes pour DuckDB et conserve les noms de colonnes des CSV
   exportés, sauf si la tâche demande de les modifier.
 - Dans les textes destinés au public, utilise « relevé arboricole » pour
@@ -131,6 +133,8 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just --list` affiche les recettes disponibles.
 - `just deps` installe les outils système manquants, prépare `venv/`
   et crée `data/` et `result/`. `just all` commence par cette recette.
+- `just lint` exécute Ruff sur le code Python et les tests. `just deps`
+  et `just pre-tests` installent Ruff dans `venv/`.
 - `just sync` télécharge les sources de `urls.txt` dans `data/`. Pour
   télécharger un seul fichier, indique le dossier et le nom du fichier.
 - `just sync-daily` actualise les entraves, leurs impacts et les zones de camionnage.

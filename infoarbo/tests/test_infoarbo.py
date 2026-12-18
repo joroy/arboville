@@ -213,10 +213,14 @@ class TestInfoArbo:
         update, install = (self.root / "apt.log").read_text().splitlines()
         assert update == "update"
         assert install.split()[:6] == ["install", "-y", "csvkit", "libreoffice-calc", "openssl", "python3-venv"]
+        installation_python = (
+            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest "
+            "ruff>=0.17,<0.18 shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e ."
+        )
         assert (self.root / "pip.log").read_text().splitlines() == [
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e .",
+            installation_python,
             "-m pip install duckdb-cli",
-            "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e .",
+            installation_python,
         ]
 
     def test_synchronise_les_deux_sources(self):

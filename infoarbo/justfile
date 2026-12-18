@@ -14,6 +14,11 @@ export LISSAGE_DHP := "5"
 default:
     @just --list
 
+# Vérifie le code Python et les tests avec Ruff.
+[positional-arguments]
+lint *options:
+    "{{PYTHON}}" -m ruff check "$@"
+
 test:
     MPLBACKEND=Agg "{{PYTHON}}" -B -m pytest -v tests
 

@@ -248,6 +248,8 @@ Le lissage gaussien est de 5 cm par défaut. Depuis `infoarbo/`, lance `just LIS
 
 Depuis `infoarbo/`, lance `just test` après `just deps`. Si les outils système et DuckDB sont déjà disponibles, `just pre-tests` suffit pour installer les bibliothèques Python de la suite dans `venv/`. La suite pytest utilise des CSV de test et une base temporaire. Elle peut s’exécuter hors ligne après l’installation des dépendances.
 
+`just deps` et `just pre-tests` installent aussi Ruff. Lance `just lint` pour vérifier le code Python et les tests. [Documentation de Ruff](https://docs.astral.sh/ruff/linter/)
+
 `just test` exécute les tests unitaires, d’intégration et fonctionnels. Après `just deps`, lance `just pre-tests-e2e` une fois pour installer Playwright et Chromium, puis `just test-e2e`. Ces tests publient un relevé synthétique dans un dossier temporaire, démarrent un serveur Flask local et parcourent le mode terrain en format mobile et ordinateur. Les appels à la carte, au routage, à Google Maps et au service des entraves sont simulés. [Tests pytest avec Playwright](https://playwright.dev/python/docs/test-runners)
 
 Pour valider les pages du catalogue et les téléchargements par HTTP sur une instance CKAN déjà publiée, lance `just test-ckan URL`. La même vérification HTTP peut être lancée sur l’aperçu Flask local, par exemple avec `just test-ckan http://127.0.0.1:5000`.
