@@ -6,15 +6,15 @@
 {% endblock %}
 
 {% block infoarbo %}
-<div class="ia-largeur ia-contenu ia-detail ia-terrain">
+<div class="ia-largeur ia-contenu ia-detail ia-terrain" data-cours-service='{{ (cours if afficher_cours else []) | tojson }}'>
     <p><a href="{{ lien('infoarbo.accueil') }}">Retour</a></p>
     <h1>Mode terrain</h1>
     <form class="ia-terrain-recherche" action="{{ lien('infoarbo.mode_terrain') }}" method="get" role="search"
           {% if disponible %}data-suggestions="{{ lien('infoarbo.suggestions_terrain') }}"{% endif %}>
-        <label for="terrain-recherche">Adresse ou numéro d’emplacement</label>
+        <label for="terrain-recherche">Adresse, numéro d’emplacement ou cour de service</label>
         <div class="ia-terrain-saisie">
             <input id="terrain-recherche" name="q" type="search" value="{{ recherche }}" autocomplete="off"
-                   placeholder="Ex. 6960 avenue Darlington ou 158413" maxlength="150" required>
+                   placeholder="Ex. 158413 ou cour Darlington" maxlength="150" required>
             {% if disponible %}<ul id="terrain-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions de recherche" hidden></ul>{% endif %}
         </div>
         <div class="ia-terrain-boutons-recherche">
@@ -36,6 +36,7 @@
 </div>
 {% if disponible %}
 <script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>
+<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet-rotate-0.3.0.js') }}"></script>
 <script type="module" src="{{ lien('infoarbo.static', filename='terrain.mjs') }}"></script>
 {% endif %}
 {% endblock %}

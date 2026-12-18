@@ -19,7 +19,6 @@
         <p class="ia-chapeau">Consultez le relevé arboricole, comparez les diamètres par arrondissement et suivez leur évolution dans le temps.</p>
         <nav class="ia-raccourcis" aria-label="Rubriques du catalogue">
             <a href="{{ lien('infoarbo.mode_terrain') }}">Mode terrain</a>
-            <a href="{{ lien('infoarbo.configurer_options') }}">Options</a>
             {% if cartes_disponibles %}<a href="{{ lien('infoarbo.cartes') }}">Cartes des arbres publics</a>{% endif %}
             {% if diversite_disponible %}<a href="{{ lien('infoarbo.diversite') }}">Diversité des genres et des essences</a>{% endif %}
             {% for slug, rubrique, fichiers in sections %}

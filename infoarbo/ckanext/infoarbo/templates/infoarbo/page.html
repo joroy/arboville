@@ -7,6 +7,21 @@
     {{ super() }}
     <link rel="stylesheet" href="{{ lien('infoarbo.static', filename='infoarbo.css') }}">
 {% endblock %}
+{% block header %}
+    {{ super() }}
+    <header class="ia ia-entete">
+        <div class="ia-largeur">
+            <a class="ia-marque" href="{{ lien('infoarbo.accueil') }}">{{ nom_site }}</a>
+            <details class="ia-menu">
+                <summary aria-label="Menu InfoArbo" title="Menu InfoArbo"><span aria-hidden="true"></span></summary>
+                <nav aria-label="Menu InfoArbo">
+                    <a href="{{ lien('infoarbo.configurer_preferences') }}">Préférences</a>
+                    <a href="{{ lien('infoarbo.a_propos') }}">À propos</a>
+                </nav>
+            </details>
+        </div>
+    </header>
+{% endblock %}
 {% block secondary %}{% endblock %}
 {% block breadcrumb_content %}
     <li><a href="{{ lien('infoarbo.accueil') }}">{{ nom_site }}</a></li>
@@ -19,7 +34,8 @@
 {% block footer %}
     <footer class="ia ia-largeur ia-pied" aria-label="Attribution des données">
         <p>Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0</p>
-        {% if version_git %}<p>Commit Git <code>{{ version_git }}</code></p>{% endif %}
+        {% if cours %}<p><a href="https://donnees.montreal.ca/dataset/05ae679d-3fd5-4e00-ad11-19697e1e80ac">Bâtiments municipaux</a> · Ville de Montréal · Licence CC BY 4.0</p>{% endif %}
+        {% if version_git %}<p>Commit Git <code title="{{ version_git }}">{{ version_git[:8] }}</code></p>{% endif %}
         {% block liens_pied %}{% endblock %}
     </footer>
     {{ super() }}

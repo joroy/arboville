@@ -5,13 +5,25 @@
     <nav class="ia-raccourcis" aria-label="Modes InfoArbo">
         <a href="{{ lien('infoarbo.mode_terrain') }}">Mode terrain</a>
     </nav>
-    <h1>Options</h1>
-    {% if erreur %}<p role="alert">{{ erreur }}</p>{% elif enregistrees %}<p role="status">Options enregistrées.</p>{% endif %}
+    <h1>Préférences</h1>
+    {% if erreur %}<p role="alert">{{ erreur }}</p>{% elif enregistrees %}<p role="status">Préférences enregistrées.</p>{% endif %}
     <form method="post" class="ia-options" data-suggestions="{{ lien('infoarbo.suggestions_terrain', type='adresse-officielle') }}">
         {% if h is defined and 'csrf_input' in h %}{{ h.csrf_input() }}{% endif %}
+        <label for="options-cour">Cour de service comme point de départ</label>
+        <select id="options-cour" name="cour">
+            <option value="">Utiliser l’adresse saisie</option>
+            {% for arrondissement, sites in cours | groupby('arrondissement') %}
+            <optgroup label="{{ arrondissement }}">
+                {% for site in sites %}
+                <option value="{{ site.id }}"{% if site.id == options.cour %} selected{% endif %}>{{ site.nom }} · {{ site.adresse }}</option>
+                {% endfor %}
+            </optgroup>
+            {% endfor %}
+        </select>
+        {% if not cours %}<p>La liste des cours de service est indisponible.</p>{% endif %}
         <label for="options-depart">Adresse de départ en mode terrain</label>
         <div class="ia-terrain-saisie">
-            <input type="search" id="options-depart" name="depart" value="{{ options.depart }}" maxlength="150" autocomplete="off" required>
+            <input type="search" id="options-depart" name="depart" value="{{ options.depart }}" maxlength="150" autocomplete="off">
             <ul id="options-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions d’adresses de départ" hidden></ul>
         </div>
         <label for="options-periode">Période de mise à jour GPS (secondes)</label>
@@ -25,6 +37,8 @@
             <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
             {% endfor %}
         </select>
+        <input type="hidden" name="afficher_cours" value="0">
+        <label><input type="checkbox" name="afficher_cours" value="1"{% if options.afficher_cours %} checked{% endif %}> Afficher les cours de service</label>
         <button class="ia-bouton" type="submit">Enregistrer</button>
     </form>
 </div>

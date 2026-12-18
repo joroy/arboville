@@ -1,16 +1,49 @@
+import { annoterCoursLeaflet } from "./cours-carte.mjs";
+
 export const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD")
     .replace(/\p{M}/gu, "").replace(/[’‘]/g, "'").replace(/[‐‑–—]/g, "-");
 const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
 export const ZOOM_MAX = 22;
+export const ROTATION_LEAFLET = { rotate: true, dragRotate: false, preventPageGestures: false };
 
 export function activerAgrandissementCarte(panneau) {
     const bouton = panneau.querySelector("[data-agrandir-carte]");
     bouton.addEventListener("click", () => {
         const agrandie = panneau.classList.toggle("ia-carte-panneau-agrandi");
         bouton.setAttribute("aria-expanded", String(agrandie));
-        bouton.textContent = agrandie ? "Réduire la carte" : "Agrandir la carte";
+        bouton.title = agrandie ? "Réduire la carte" : "Agrandir la carte";
+        bouton.setAttribute("aria-label", bouton.title);
     });
+}
+
+export function activerRotationCarte(panneau, orienter) {
+    const commandes = panneau.querySelector(".ia-carte-rotation");
+    const boutons = commandes.querySelectorAll("[data-rotation-carte]");
+    let angle = 0;
+    const prochainPas = (bouton) => {
+        const initial = Number(bouton.dataset.rotationCarte);
+        return angle === 0 ? initial : Math.sign(initial) * 90;
+    };
+    for (const bouton of boutons) {
+        bouton.addEventListener("click", () => {
+            const pas = prochainPas(bouton);
+            const suivant = pas ? (angle + pas + 360) % 360 : 0;
+            if (suivant === angle) return;
+            const precedent = angle;
+            angle = suivant;
+            commandes.style.setProperty("--orientation-carte", `${angle}deg`);
+            for (const commande of boutons) {
+                const increment = prochainPas(commande);
+                if (!increment) continue;
+                const sens = increment < 0 ? "gauche" : "droite";
+                commande.title = `Tourner de ${Math.abs(increment)}° à ${sens}`;
+                commande.setAttribute("aria-label", commande.title);
+            }
+            orienter(angle, precedent);
+        });
+    }
+    return () => angle;
 }
 
 export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
@@ -82,12 +115,12 @@ function detailsArbre(point, donnees) {
     return contenu;
 }
 
-export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
+export function creerCarteOpenStreetMap(section, donnees, quartiers, limites, cours) {
     const L = window.L;
     const conteneur = section.querySelector("[data-carte-osm]");
     const indicationTuiles = section.querySelector("[data-statut-tuiles]");
-    const carte = L.map(conteneur, { minZoom: 9, maxZoom: ZOOM_MAX, preferCanvas: true, zoomControl: false,
-                                   zoomAnimation: false });
+    const carte = L.map(conteneur, { minZoom: 9, maxZoom: ZOOM_MAX, zoomControl: false,
+                                   zoomAnimation: false, ...ROTATION_LEAFLET });
     const ajuster = ([ouest, sud, est, nord]) => {
         carte.fitBounds([[sud, ouest], [nord, est]], { padding: [24, 24], maxZoom: 17 });
     };
@@ -95,11 +128,14 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
     L.control.zoom({ zoomInTitle: "Zoom avant", zoomOutTitle: "Zoom arrière" }).addTo(carte);
     L.control.scale({ imperial: false }).addTo(carte);
     ajouterFondOpenStreetMap(carte, indicationTuiles);
+    annoterCoursLeaflet(carte, cours);
     if (quartiers.length) {
         L.geoJSON(quartiers, { interactive: false, style: { color: "#6a7f80", weight: 1, opacity: 0.55, fill: false } }).addTo(carte);
     }
 
-    const calque = L.DomUtil.create("canvas", "ia-osm-points leaflet-zoom-hide", carte.getPanes().overlayPane);
+    // Dessine les arbres en coordonnées écran dans le panneau non tourné.
+    const panneauCarte = carte.getPane("mapPane");
+    const calque = L.DomUtil.create("canvas", "ia-osm-points leaflet-zoom-hide", panneauCarte);
     calque.setAttribute("aria-hidden", "true");
     const contexte = calque.getContext("2d");
     let arbres = [];
@@ -114,7 +150,7 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
             if (calque.hidden) return;
             const taille = carte.getSize();
             const pixels = Math.min(2, window.devicePixelRatio || 1);
-            L.DomUtil.setPosition(calque, carte.containerPointToLayerPoint([0, 0]));
+            L.DomUtil.setPosition(calque, L.DomUtil.getPosition(panneauCarte).multiplyBy(-1));
             calque.style.width = `${taille.x}px`;
             calque.style.height = `${taille.y}px`;
             calque.width = taille.x * pixels;
@@ -143,19 +179,21 @@ export function creerCarteOpenStreetMap(section, donnees, quartiers, limites) {
         zoomEnCours = false;
         redessiner();
     });
-    carte.on("moveend resize", redessiner);
+    carte.on("moveend resize rotate", redessiner);
     new ResizeObserver(() => carte.invalidateSize()).observe(conteneur);
-    activerAgrandissementCarte(conteneur.closest(".ia-carte-panneau"));
+    const panneau = conteneur.closest(".ia-carte-panneau");
+    activerAgrandissementCarte(panneau);
+    activerRotationCarte(panneau, (angle) => carte.setBearing(angle));
     carte.on("click", (event) => {
         if (!arbresAffiches) return;
         const rayon = 8;
-        const nordOuest = carte.containerPointToLatLng(event.containerPoint.subtract([rayon, rayon]));
-        const sudEst = carte.containerPointToLatLng(event.containerPoint.add([rayon, rayon]));
+        const cadre = L.latLngBounds([[-rayon, -rayon], [-rayon, rayon], [rayon, -rayon], [rayon, rayon]]
+            .map((decalage) => carte.containerPointToLatLng(event.containerPoint.add(decalage))));
         let plusProche;
         let distanceMin = rayon ** 2;
         for (const point of arbres) {
             const [lon, lat] = point;
-            if (lon < nordOuest.lng || lon > sudEst.lng || lat < sudEst.lat || lat > nordOuest.lat) continue;
+            if (!cadre.contains([lat, lon])) continue;
             const { x, y } = carte.latLngToContainerPoint([lat, lon]);
             const distance = (x - event.containerPoint.x) ** 2 + (y - event.containerPoint.y) ** 2;
             if (distance < distanceMin) {

@@ -1,0 +1,17 @@
+{% extends "infoarbo/page.html" %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail">
+    <h1>À propos</h1>
+    <p>Info Arbo Montréal permet d’explorer le relevé des arbres publics de Montréal, de comparer les arrondissements et de suivre leur évolution.</p>
+    <h2>Sur le terrain</h2>
+    <p>Le <a href="{{ lien('infoarbo.mode_terrain') }}">mode terrain</a> permet de trouver un arbre, une adresse ou une cour de service et de préparer un déplacement. Le mode transit ajoute le suivi GPS et le réseau de camionnage.</p>
+    <h2>Données et mises à jour</h2>
+    <p>Le relevé arboricole est synchronisé chaque mois. Les entraves, leurs impacts et les zones de camionnage sont actualisés quotidiennement.</p>
+    {% if capture %}<p>Dernière capture disponible · <a href="{{ lien('infoarbo.consulter', nom=capture.nom) }}">{{ capture.titre }}</a></p>{% endif %}
+    <p><a href="{{ lien('infoarbo.accueil') }}#sources">Consulter les données sources et les captures</a></p>
+    <h2>Code source</h2>
+    <p><a href="https://github.com/joroy/arboville/tree/main/infoarbo">Projet InfoArbo sur GitHub</a></p>
+    {% if version_git %}<p>Commit Git <code>{{ version_git }}</code></p>{% endif %}
+</div>
+{% endblock %}

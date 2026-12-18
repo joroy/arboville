@@ -17,6 +17,9 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
     let requete;
     let surveillance;
     let premierPoint;
+    let positionGps;
+    let arbresGps = [];
+    let reprendreGps = false;
 
     function actualiserReseau(nouvelleCarte) {
         if (carte === nouvelleCarte) return;
@@ -24,7 +27,7 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
         indicationReseau.hidden = true;
         carte = nouvelleCarte;
         if (!carte) return;
-        const calque = carte.getPane("reseau-camionnage") || carte.createPane("reseau-camionnage");
+        const calque = carte.getPane("reseau-camionnage") || carte.createPane("reseau-camionnage", carte.getPane("tilePane"));
         calque.style.zIndex = 300;
         calque.style.pointerEvents = "none";
         reseau = L.tileLayer.wms(SERVICE_CAMIONNAGE, {
@@ -62,12 +65,18 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
         const controleur = new AbortController();
         requete = controleur;
         const [latitude, longitude] = position;
-        if (gps) dessinerGps(position, [], premierPoint);
+        if (gps) {
+            positionGps = position;
+            dessinerGps(position, arbresGps, premierPoint);
+        }
         premierPoint = false;
         try {
             const resultat = await envoyerPosition(panneau.dataset.position, { latitude, longitude, zone, gps }, controleur.signal);
             if (controleur.signal.aborted) return;
-            if (gps && resultat.arbres.length) dessinerGps(position, resultat.arbres);
+            if (gps) {
+                arbresGps = resultat.arbres;
+                dessinerGps(position, arbresGps);
+            }
             const indication = resultat.camionnage;
             const texte = {
                 interdit: "Zone interdite au transit des camions · livraison locale exceptée",
@@ -94,8 +103,8 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
         }
     }
 
-    function demarrerGps() {
-        premierPoint = true;
+    function demarrerGps(recentrer = true) {
+        premierPoint = recentrer;
         messageGps("Recherche de ta position…");
         surveillance = suivrePosition(Number(panneau.dataset.periode), (position) => {
             messageGps("Suivi GPS actif");
@@ -113,6 +122,8 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
     function configurer(nouvelleCarte, point, suivre = false) {
         arreterGps();
         effacerZone();
+        positionGps = null;
+        arbresGps = [];
         destination = point;
         panneau.hidden = !nouvelleCarte;
         actualiserReseau(nouvelleCarte);
@@ -130,8 +141,18 @@ export function preparerCamionnage(panneau, dessinerGps, dessinerDestination) {
         }
     });
     window.addEventListener("pagehide", () => {
+        reprendreGps = Boolean(surveillance);
         arreterGps();
         requete?.abort();
+    });
+    window.addEventListener("pageshow", (evenement) => {
+        if (!evenement.persisted || !reprendreGps || !carte) return;
+        reprendreGps = false;
+        demarrerGps(false);
+        if (surveillance && positionGps) charger(positionGps, true);
+    });
+    document.addEventListener("visibilitychange", () => {
+        if (!document.hidden && surveillance && positionGps) charger(positionGps, true);
     });
 
     return configurer;

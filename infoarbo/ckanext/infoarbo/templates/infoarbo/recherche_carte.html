@@ -2,7 +2,7 @@
 <div class="ia-terrain ia-repere-carte" data-repere-carte data-periode="{{ periode }}">
     <form class="ia-terrain-recherche" data-suggestions="{{ lien('infoarbo.suggestions_terrain') }}" data-reperes="{{ lien('infoarbo.reperes_carte') }}">
         {% if disponible %}
-        <label for="{{ prefixe }}-recherche">Adresse ou numéro d’emplacement</label>
+        <label for="{{ prefixe }}-recherche">Adresse, numéro d’emplacement ou cour de service</label>
         <div class="ia-terrain-saisie">
             <input id="{{ prefixe }}-recherche" type="search" maxlength="150" autocomplete="off" required>
             <ul id="{{ prefixe }}-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions de recherche" hidden></ul>

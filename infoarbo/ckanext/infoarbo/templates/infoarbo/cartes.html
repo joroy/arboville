@@ -16,7 +16,7 @@
 {% endmacro %}
 
 {% block infoarbo %}
-<div class="ia-largeur ia-contenu ia-detail">
+<div class="ia-largeur ia-contenu ia-detail" data-cours-service='{{ (cours if options.afficher_cours else []) | tojson }}'>
     <p><a href="{{ lien('infoarbo.accueil') }}#analyses">Retour</a></p>
     <h1>Cartes des arbres publics</h1>
     {% if canopee_disponible %}
@@ -105,7 +105,9 @@
             <div class="ia-carte-panneau">
                 <div class="ia-carte-vue">
                     {{ commandes_carte() }}
-                    <canvas tabindex="0" role="img" aria-label="Quartiers selon la canopée et la densité de grands arbres"></canvas>
+                    <canvas id="carte-canopee-graphique" tabindex="0" role="img" aria-label="Quartiers selon la canopée et la densité de grands arbres"></canvas>
+                    <div class="ia-cours-canevas" id="carte-canopee" data-cours-canevas></div>
+                    {{ boutons_carte('carte-canopee-graphique') }}
                 </div>
                 <div class="ia-carte-tableau">
                     <h3>Quartiers sous les deux seuils</h3>
@@ -129,5 +131,6 @@
     <noscript><p>JavaScript est nécessaire pour afficher les cartes interactives. <a href="{{ lien('infoarbo.consulter', nom='arbres-par-rue.csv') }}">Tableau des rues</a>{% if canopee_disponible %} · <a href="{{ lien('infoarbo.consulter', nom='canopee-par-quartier.csv') }}">Tableau de la canopée par quartier</a>{% endif %}</p></noscript>
 </div>
 <script src="{{ lien('infoarbo.static', filename='leaflet/leaflet.js') }}"></script>
+<script src="{{ lien('infoarbo.static', filename='leaflet/leaflet-rotate-0.3.0.js') }}"></script>
 <script type="module" src="{{ lien('infoarbo.static', filename='cartes.mjs') }}"></script>
 {% endblock %}

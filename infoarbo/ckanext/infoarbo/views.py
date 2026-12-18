@@ -9,7 +9,8 @@ from flask import Blueprint, abort, jsonify, redirect, render_template, request,
 
 from .apercu import lire_apercu
 from .cartographie import FICHIER_QUARTIERS
-from .catalogue import ANCIENS_NOMS_CDNNDG, MIMES, SECTIONS, catalogue, noms_arrondissements
+from .catalogue import ANCIENS_NOMS_CDNNDG, CAPTURE, MIMES, SECTIONS, catalogue, noms_arrondissements
+from .cours import charger_cours, suggerer_cours, trouver_cour
 from .diversite import preparer_graphiques
 from . import DHP_DISPLAY_LIMIT, camionnage, preferences, terrain
 
@@ -107,14 +108,16 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
 
     @routes.get("/cartes")
     def cartes():
-        ressources = catalogue(dossiers())
+        chemins = dossiers()
+        ressources = catalogue(chemins)
         if "carte-arbres.json" not in ressources:
             abort(404)
         noms = arrondissements_officiels()
         options = options_terrain(noms)
+        index = index_terrain(chemins)
         return page("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
                      canopee_disponible="carte-canopee.json" in ressources, options=options,
-                     recherche_disponible=index_terrain(dossiers()) is not None,
+                     recherche_disponible=index is not None, cours=charger_cours(chemins, index),
                      arrondissement_prefere=noms.get(options["arrondissement"], ""))
 
     def index_terrain(chemins):
@@ -122,22 +125,41 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         index = Path(resultats) / terrain.INDEX_TERRAIN if resultats else None
         return index if index is not None and index.is_file() else None
 
+    @routes.get("/a-propos")
+    def a_propos():
+        ressources = catalogue(dossiers())
+        nom = max((nom for nom in ressources if CAPTURE.fullmatch(nom)), default=None)
+        return page("infoarbo/a_propos.html", cadre=cadre, lien=lien, titre="À propos",
+                    capture=ressources[nom][0] if nom else None)
+
     @routes.route("/options", methods=["GET", "POST"])
-    def configurer_options():
+    def anciennes_options():
+        return redirect(lien("infoarbo.configurer_preferences", enregistrees=request.args.get("enregistrees")), code=308)
+
+    @routes.route("/preferences", methods=["GET", "POST"])
+    def configurer_preferences():
+        chemins = dossiers()
+        index = index_terrain(chemins)
+        cours = charger_cours(chemins, index)
         noms = arrondissements_officiels()
         options = options_terrain(noms)
         erreur = ""
         if request.method == "POST":
-            depart = request.form.get("depart", "").strip()
+            cour = request.form.get("cour", "")
+            depart = options["depart"] if cour else request.form.get("depart", "").strip()
             periode = request.form.get("periode", type=int)
             arrondissement = request.form.get("arrondissement", "")
             arbres_proches = (request.form.get("arbres_proches", type=int) if "arbres_proches" in request.form
                              else options["arbres_proches"])
-            options = {"depart": depart, "periode": periode, "arrondissement": arrondissement,
-                       "arbres_proches": arbres_proches}
-            adresse = (terrain.resoudre_adresse_depart(index_terrain(dossiers()), depart)
-                       if depart != terrain.DEPART and 0 < len(depart) <= 150 else None)
-            if depart != terrain.DEPART and not adresse:
+            choix_cours = request.form.getlist("afficher_cours")
+            options = {"depart": depart, "cour": cour, "periode": periode, "arrondissement": arrondissement,
+                       "arbres_proches": arbres_proches,
+                       "afficher_cours": "1" in choix_cours if choix_cours else options["afficher_cours"]}
+            adresse = (terrain.resoudre_adresse_depart(index, depart)
+                       if not cour and depart != terrain.DEPART and 0 < len(depart) <= 150 else None)
+            if cour and not any(site["id"] == cour for site in cours):
+                erreur = "Choisis une cour de service dans la liste."
+            elif not cour and depart != terrain.DEPART and not adresse:
                 erreur = "Indique une adresse civique de départ qui correspond à une seule adresse municipale."
             elif periode is None or not 1 <= periode <= preferences.PERIODE_MAX:
                 erreur = f"Choisis une période entre 1 et {preferences.PERIODE_MAX} secondes."
@@ -148,20 +170,24 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             else:
                 if adresse:
                     options["depart"] = adresse[0]
-                reponse = redirect(lien("infoarbo.configurer_options", enregistrees=1), code=303)
+                reponse = redirect(lien("infoarbo.configurer_preferences", enregistrees=1), code=303)
                 reponse.set_cookie(preferences.COOKIE, json.dumps(options), max_age=365 * 24 * 3600,
                                    httponly=True, samesite="Lax", secure=request.is_secure)
                 return reponse
-        return page("infoarbo/options.html", cadre=cadre, lien=lien, titre="Options", options=options,
+        return page("infoarbo/options.html", cadre=cadre, lien=lien, titre="Préférences", options=options,
                      erreur=erreur, enregistrees=request.args.get("enregistrees") == "1",
-                     arrondissements=noms, periode_max=preferences.PERIODE_MAX,
+                     arrondissements=noms, cours=cours, periode_max=preferences.PERIODE_MAX,
                      arbres_proches_max=preferences.ARBRES_PROCHES_MAX)
 
     @routes.get("/cartes/reperes")
     def reperes_carte():
-        index = index_terrain(dossiers())
+        chemins = dossiers()
+        index = index_terrain(chemins)
         recherche = request.args.get("q", "").strip()[:150]
         selection = request.args.get("selection", "")[:85]
+        if recherche and (cour := trouver_cour(charger_cours(chemins, index), recherche)):
+            return jsonify([{"id": f"cour:{cour['id']}", "position": cour["position"],
+                             "libelle": f"{cour['nom']} · {cour['adresse']}", "arbre": False}] if cour["position"] else [])
         try:
             return jsonify(terrain.reperes_carte(index, recherche, selection, request.args.get("adresse", type=int))
                            if index and (recherche or selection) else [])
@@ -225,8 +251,10 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         donnees = chemins.get("donnees")
         quartiers = Path(donnees) / FICHIER_QUARTIERS if donnees and prefere else None
         try:
-            return jsonify(terrain.suggerer(index, recherche, officielles_seulement=officielles,
-                                            arrondissement_prefere=prefere, quartiers=quartiers))
+            cours = [] if officielles else suggerer_cours(charger_cours(chemins, index), recherche, prefere)
+            suggestions = terrain.suggerer(index, recherche, officielles_seulement=officielles,
+                                           arrondissement_prefere=prefere, quartiers=quartiers)
+            return jsonify((cours + suggestions)[:terrain.MAX_SUGGESTIONS])
         except sqlite3.Error:
             abort(503)
 
@@ -254,11 +282,13 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         camionnage_actif = 1 if request.args.get("camionnage") == "1" else None
         options = options_terrain()
         nombre_arbres = options["arbres_proches"]
+        cours = charger_cours(chemins, index)
+        cour_destination = trouver_cour(cours, recherche) if recherche else None
         vue = None
         if disponible and (recherche or selection):
             try:
                 vue = terrain.rechercher(index, recherche, selection, request.args.get("adresse", type=int),
-                                         nombre_arbres=nombre_arbres)
+                                         nombre_arbres=nombre_arbres, cour=cour_destination)
             except sqlite3.Error:
                 abort(503)
 
@@ -268,12 +298,16 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             return redirect(terrain.lien_entraves(lieu))
 
         point = lieu["coordonnees"] if lieu else None
-        depart = options["depart"]
+        cour = next((site for site in cours if site["id"] == options["cour"]), None)
+        depart = f"{cour['adresse']}, Montréal, QC" if cour else options["depart"]
         distance = None
         if point and fragment != "resultats":
             service = os.getenv("INFOARBO_OSRM_URL") or terrain.OSRM_PUBLIC
             try:
-                if depart == terrain.DEPART:
+                if cour:
+                    if cour["position"]:
+                        distance = terrain.distance_routiere(service, point, cour["position"])
+                elif depart == terrain.DEPART:
                     distance = terrain.distance_routiere(service, point)
                 else:
                     adresse = terrain.resoudre_adresse_depart(index, depart)
@@ -282,7 +316,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             except (OSError, ValueError, KeyError, TypeError, IndexError, sqlite3.Error):
                 pass
         if fragment == "trajet":
-            return page("infoarbo/terrain_trajet.html", vue=vue, depart=depart, distance=distance)
+            return page("infoarbo/terrain_trajet.html", vue=vue, depart=depart, cour=cour, distance=distance)
 
         liens = terrain.liens_navigation(lieu, depart)
         donnees = chemins.get("donnees")
@@ -300,15 +334,17 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                 marqueur["url"] = lien("infoarbo.mode_terrain", q=recherche, selection=marqueur.pop("selection"),
                                        adresse=vue["adresse_voisine"], camionnage=camionnage_actif) + "#destination"
         if vue and vue["proximite"]:
+            adresse_voisine = vue["adresse_voisine"]
             points_carte[0]["url"] = lien("infoarbo.mode_terrain", q=recherche,
-                                         selection=f"adresse:{vue['adresse_voisine']}",
+                                         selection=f"adresse:{adresse_voisine}" if adresse_voisine is not None else None,
                                          camionnage=camionnage_actif) + "#destination"
         gabarit = "terrain_resultats.html" if fragment == "resultats" else "terrain.html"
         return page(f"infoarbo/{gabarit}", cadre=cadre, lien=lien, titre="Mode terrain",
                      recherche=recherche, disponible=disponible, vue=vue, liens=liens, periode=options["periode"],
                      camionnage_actif=camionnage_actif, position_destination=point,
-                     points_carte=points_carte, reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
-                     travaux=travaux, depart=depart, distance=distance, trajet_en_cours=fragment == "resultats",
+                     points_carte=points_carte, cours=cours, afficher_cours=options["afficher_cours"],
+                     reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
+                     travaux=travaux, depart=depart, cour=cour, distance=distance, trajet_en_cours=fragment == "resultats",
                      rayon_entraves=terrain.RAYON_ENTRAVES)
 
     @routes.get("/ressources/<nom>")

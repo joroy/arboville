@@ -10,7 +10,7 @@ from pyproj import Transformer
 from shapely import transform
 from shapely.geometry import Point, box, mapping
 
-from ckanext.infoarbo import terrain
+from ckanext.infoarbo import cours, terrain
 from ckanext.infoarbo.local import creer_app
 
 
@@ -111,9 +111,9 @@ def test_recherche_civique_abregee_conserve_le_numero_et_les_choix(portail_terra
 def test_options_enregistrent_le_nom_officiel_d_une_adresse_abregee(portail_terrain):
     client, _ = portail_terrain
     parametres = {"periode": "10", "arbres_proches": "10"}
-    refusee = client.post("/infoarbo/options", data={**parametres, "depart": "5085 co"})
+    refusee = client.post("/infoarbo/preferences", data={**parametres, "depart": "5085 co"})
     assert "correspond à une seule adresse municipale" in refusee.text
-    acceptee = client.post("/infoarbo/options", data={**parametres, "depart": "5085 cote"}, follow_redirects=True)
+    acceptee = client.post("/infoarbo/preferences", data={**parametres, "depart": "5085 cote"}, follow_redirects=True)
     assert 'value="5085 chemin de la Côte-Saint-Antoine"' in acceptee.text
 
 
@@ -217,7 +217,7 @@ def test_suggestions_priorisent_l_arrondissement_prefere(portail_terrain, q, typ
         "features": [{"properties": {"nom_arr": "Verdun"},
                       "geometry": mapping(box(-73.612, 45.477, -73.610, 45.480))}],
     }), encoding="utf-8")
-    reponse = client.post("/infoarbo/options", data={"depart": terrain.DEPART, "periode": "10", "arrondissement": "VER"})
+    reponse = client.post("/infoarbo/preferences", data={"depart": terrain.DEPART, "periode": "10", "arrondissement": "VER"})
     assert reponse.status_code == 303
     suggestions = client.get("/infoarbo/terrain/suggestions", query_string={"q": q, "type": type_suggestion}).json
     assert [suggestion["valeur"] for suggestion in suggestions[:len(attendus)]] == list(attendus)
@@ -227,7 +227,7 @@ def test_vue_de_terrain_et_liens(portail_terrain):
     client, _ = portail_terrain
     assert 'href="/infoarbo/terrain">Mode terrain' in client.get("/infoarbo/").get_data(as_text=True)
     resultats = client.get("/infoarbo/terrain", query_string={"q": "42"}).get_data(as_text=True)
-    assert "Itinéraire Google Maps" not in resultats
+    assert "Google Maps" not in resultats
     assert "Arbre de rue" in resultats and "Arbre hors rue" in resultats
     assert "(DHP - 32 cm)" in resultats
     assert resultats.count("(DHP -") == 1
@@ -363,7 +363,7 @@ def test_options_appliquent_l_adresse_de_depart_au_calcul(portail_terrain, monke
     (index.parent.parent / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nVerdun,VER\n")
     appels = []
     monkeypatch.setattr(terrain, "distance_routiere", lambda service, cible, origine: appels.append((origine, cible)) or "2")
-    reponse = client.post("/infoarbo/options", data={"depart": "12 rue de l'Église", "periode": "7", "arrondissement": "VER"})
+    reponse = client.post("/infoarbo/preferences", data={"depart": "12 rue de l'Église", "periode": "7", "arrondissement": "VER"})
     assert reponse.status_code == 303
     html = client.get("/infoarbo/terrain?q=75").text
     assert appels == [((45.45905, -73.57002), (45.4592, -73.57))]
@@ -371,10 +371,82 @@ def test_options_appliquent_l_adresse_de_depart_au_calcul(portail_terrain, monke
     assert 'data-periode="7"' in html
 
 
+@pytest.fixture
+def cours_terrain(portail_terrain):
+    client, index = portail_terrain
+    donnees = index.parent.parent
+    (donnees / "liste-arrondissements.csv").write_text("Nom officiel,Acronyme\nVerdun,VER\n", encoding="utf-8")
+    (donnees / "cours-de-service.csv").write_text(
+        "buildingid,arrondissement,nom,adresse_repere,latitude,longitude\n"
+        "3237,VER,Ateliers municipaux de Verdun,,,\n"
+        "3238,VER,Cour de test,131 rue de Test,45.45,-73.58\n"
+        "3239,VER,Cour non répertoriée,,,\n", encoding="utf-8",
+    )
+    batiments = donnees / "batiments-municipaux.csv"
+    batiments.write_text(
+        "buildingid,buildingName,address\n"
+        '3237,ATELIERS MUNICIPAUX,"16 Rue de l\'  Église (VRD) , Montréal"\n'
+        '3238,GARAGE,"131 rue de Test, Montréal"\n'
+        '3240,CASERNE,"14 rue de l\'Église, Montréal"\n', encoding="utf-8",
+    )
+    return client, index, batiments
+
+
+def test_cours_relie_les_batiments_et_les_adresses(cours_terrain):
+    _, index, batiments = cours_terrain
+    chemins = {"donnees": batiments.parent, "references": batiments.parent}
+    ateliers, repere = cours.charger_cours(chemins, index)
+    assert (ateliers["adresse"], ateliers["position"], ateliers["indicatif"]) == (
+        "16 rue de l'Église", (45.4592, -73.57), False,
+    )
+    assert (repere["adresse"], repere["position"], repere["indicatif"]) == (
+        "131 rue de Test", (45.45, -73.58), True,
+    )
+    batiments.write_text(batiments.read_text().replace("131 rue de Test", "132 rue de Test"), encoding="utf-8")
+    assert cours.charger_cours(chemins, index)[1]["position"] is None
+
+
+@pytest.mark.parametrize("recherche", ("cou", "cour", "cours", "cours de service"))
+def test_suggestions_de_cours_et_localisation(cours_terrain, recherche):
+    client, _, _ = cours_terrain
+    url = "/infoarbo/terrain/suggestions"
+    suggestions = client.get(url, query_string={"q": recherche}).json
+    nom = "Ateliers municipaux de Verdun"
+    assert suggestions[0] == {"valeur": nom, "libelle": f"{nom} · 16 rue de l'Église"}
+    assert all(suggestion["valeur"] != nom for suggestion in client.get(
+        url, query_string={"q": recherche, "type": "adresse-officielle"},
+    ).json)
+    assert f'<h2 id="terrain-destination">\n            {nom}' in client.get(
+        "/infoarbo/terrain", query_string={"q": nom},
+    ).text
+    [repere] = client.get("/infoarbo/cartes/reperes", query_string={"q": nom}).json
+    assert (repere["id"], repere["position"], repere["arbre"]) == ("cour:3237", [45.4592, -73.57], False)
+
+
+def test_options_utilisent_la_cour_comme_origine_et_retrouvent_l_adresse_saisie(cours_terrain, monkeypatch):
+    client, _, batiments = cours_terrain
+    appels = []
+    monkeypatch.setattr(terrain, "distance_routiere", lambda service, cible, origine: appels.append(origine) or "2")
+    assert client.get("/infoarbo/telecharger/batiments-municipaux.csv").data == batiments.read_bytes()
+    options = {"depart": "12 rue de l'Église", "periode": "10"}
+    assert client.post("/infoarbo/preferences", data=options).status_code == 303
+    assert client.post("/infoarbo/preferences", data={"cour": "3240", "periode": "10"}).status_code == 200
+    assert client.post("/infoarbo/preferences", data={"cour": "3237", "periode": "10"}).status_code == 303
+    assert 'value="3237" selected' in client.get("/infoarbo/preferences").text
+    q = {"q": "75"}
+    assert "origin=16+rue+de+l%27%C3%89glise" in client.get("/infoarbo/terrain", query_string=q).text
+    assert "16 rue de l'Église, Montréal, QC" in client.get(
+        "/infoarbo/terrain", query_string={**q, "fragment": "trajet"},
+    ).text.replace("&#39;", "'")
+    assert client.post("/infoarbo/preferences", data={**options, "cour": ""}).status_code == 303
+    assert "origin=12+rue+de+l%27%C3%89glise" in client.get("/infoarbo/terrain", query_string=q).text
+    assert appels == [(45.4592, -73.57), (45.4592, -73.57), (45.45905, -73.57002)]
+
+
 @pytest.mark.parametrize("nombre", (1, 16))
 def test_option_nombre_arbres_limite_les_arbres_autour_du_repere(portail_terrain, nombre):
     client, index = portail_terrain
-    reponse = client.post("/infoarbo/options", data={"depart": terrain.DEPART, "periode": "10", "arbres_proches": nombre})
+    reponse = client.post("/infoarbo/preferences", data={"depart": terrain.DEPART, "periode": "10", "arbres_proches": nombre})
     assert reponse.status_code == 303
 
     position = {"latitude": 45.49, "longitude": -73.60, "gps": True}
@@ -398,7 +470,7 @@ def test_option_nombre_arbres_limite_les_arbres_autour_du_repere(portail_terrain
 @pytest.mark.parametrize("valeur", ("0", "31", "1.5"))
 def test_option_nombre_arbres_invalide(portail_terrain, valeur):
     client, _ = portail_terrain
-    reponse = client.post("/infoarbo/options", data={"depart": terrain.DEPART, "periode": "10", "arbres_proches": valeur})
+    reponse = client.post("/infoarbo/preferences", data={"depart": terrain.DEPART, "periode": "10", "arbres_proches": valeur})
     assert reponse.status_code == 200
     assert "Choisis un nombre d’arbres entre 1 et 30." in reponse.text
     assert reponse.headers.get("Set-Cookie") is None
@@ -417,7 +489,7 @@ def test_vue_terrain_sans_correspondance_ou_sans_publication(portail_terrain, pu
     page = reponse.get_data(as_text=True)
     assert message in page
     assert 'name="q" type="search" value="999999"' in page
-    assert "Itinéraire Google Maps" not in page
+    assert "Google Maps" not in page
     if not publie:
         assert client.get("/infoarbo/terrain/suggestions?q=42").json == []
 
@@ -486,7 +558,7 @@ def test_destination_reste_consultable_si_osrm_echoue(portail_terrain, monkeypat
     assert reponse.status_code == 200
     page = reponse.get_data(as_text=True)
     assert "Distance routière indisponible" in page
-    assert "Orme d’Amérique" in page and "Voir dans Street View" in page
+    assert "Orme d’Amérique" in page and "Street View" in page
 
 
 @pytest.mark.parametrize(("civique", "rue", "point", "destination"), (

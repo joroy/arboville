@@ -89,6 +89,8 @@ FICHIERS = (
     Fichier("essences", "resultats", "essences.csv", "Essences par arrondissement"),
     Fichier("sources", "donnees", "arbres-publics.csv", "Relevé arboricole municipal"),
     Fichier("sources", "donnees", "liste-arrondissements.csv", "Référentiel municipal des arrondissements"),
+    Fichier("sources", "donnees", "batiments-municipaux.csv", "Bâtiments municipaux",
+            "Source de la Ville de Montréal sous licence CC BY 4.0."),
     Fichier("sources", "donnees", "canopee-2019.zip", "Géométries de la canopée de 2019"),
     Fichier("sources", "donnees", "quartierreferencehabitation.geojson", "Limites des quartiers de référence en habitation"),
     Fichier("sources", "references", "canopee-2019.csv", "Indices de canopée de 2019 par arrondissement"),

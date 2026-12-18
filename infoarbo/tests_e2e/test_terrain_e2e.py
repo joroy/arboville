@@ -64,8 +64,13 @@ def base_url(tmp_path_factory):
         "12,12,X,rue,de l',Église,45.4590,-73.57002\n"
         "14,14,X,rue,de l',Église,45.4593,-73.57002\n"
         "14,14,X,place,de l',Église,45.496,-73.611\n"
+        "20,20,X,rue,des,Ateliers,45.4593,-73.56915\n"
         "42,42,X,avenue,du,Parc,45.49,-73.60\n"
         "5085,5085,X,chemin,de la,Côte-Saint-Antoine,45.478894,-73.610623\n",
+        encoding="utf-8",
+    )
+    (donnees / "batiments-municipaux.csv").write_text(
+        'buildingid,buildingName,address\n3237,ATELIERS MUNICIPAUX,"20 Rue des Ateliers, Montréal"\n',
         encoding="utf-8",
     )
     (donnees / "camion_zones.geojson").write_text(json.dumps({
@@ -135,7 +140,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     page.set_viewport_size({"width": largeur, "height": 860})
     page.goto("/infoarbo/")
     page.get_by_role("link", name="Mode terrain").click()
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("42")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("42")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="Chêne rouge · nº 42")).to_be_visible()
     carte = page.get_by_role("region", name="Carte OpenStreetMap des résultats")
@@ -164,7 +169,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
     expect(carte.locator("img.leaflet-tile-loaded[src*='/19/']").first).to_be_visible()
     expect(carte.get_by_role("link", name="Contributeurs d’OpenStreetMap")).to_be_visible()
 
-    lien = page.get_by_role("link", name="Voir dans Street View")
+    lien = page.get_by_role("link", name="Street View")
     expect(lien).to_have_class("ia-bouton ia-bouton-secondaire")
     panorama = urlsplit(lien.get_attribute("href"))
     assert panorama.netloc == "www.google.com"
@@ -174,7 +179,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
         content_type="text/plain; charset=utf-8", body="Itinéraire de test",
     ))
     with page.expect_popup() as ouverture:
-        page.get_by_role("link", name="Itinéraire Google Maps").click()
+        page.get_by_role("link", name="Google Maps").click()
     trajet = ouverture.value
     expect(trajet.get_by_text("Itinéraire de test")).to_be_visible()
     parametres = parse_qs(urlsplit(trajet.url).query)
@@ -192,7 +197,7 @@ def test_selection_et_preparation_du_trajet(page, largeur):
 def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, largeur):
     page.set_viewport_size({"width": largeur, "height": 860})
     page.goto("/infoarbo/terrain")
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l'eglise, Montreal")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("14 rue de l'eglise, Montreal")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("link", name="14 place de l'Église")).to_be_visible()
     page.get_by_role("link", name="14 rue de l'Église").click()
@@ -285,7 +290,7 @@ def test_adresse_officielle_avec_arbre_voisin_et_entrave(page, largeur):
     adresse_sur_carte.click()
     carte.get_by_role("link", name="14 rue de l'Église", exact=True).click()
     expect(premier).to_have_attribute("aria-current", "true")
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("999999")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("999999")
     page.get_by_role("button", name="Rechercher").click()
     expect(page.get_by_role("status")).to_have_text("Aucun arbre ni aucune adresse officielle ne correspond à la recherche.")
 
@@ -324,7 +329,8 @@ def test_transit_suit_le_gps_et_accepte_une_destination(page):
     page.context.grant_permissions(["geolocation"])
     page.context.set_geolocation({"latitude": 45.4593, "longitude": -73.57002})
     page.goto("/infoarbo/")
-    page.get_by_role("link", name="Options", exact=True).click()
+    page.get_by_label("Menu InfoArbo", exact=True).first.click()
+    page.get_by_role("link", name="Préférences", exact=True).click()
     depart = page.get_by_role("combobox", name="Adresse de départ en mode terrain")
     depart.fill("14 rue de l'eglsie")
     page.get_by_role("option", name="14 rue de l'Église", exact=True).click()
@@ -332,7 +338,7 @@ def test_transit_suit_le_gps_et_accepte_une_destination(page):
     page.get_by_label("Période de mise à jour GPS (secondes)").fill("1")
     page.get_by_label("Nombre maximal d’arbres sur la carte du mode terrain").fill("3")
     page.get_by_role("button", name="Enregistrer").click()
-    expect(page.get_by_role("status")).to_have_text("Options enregistrées.")
+    expect(page.get_by_role("status")).to_have_text("Préférences enregistrées.")
     page.get_by_role("link", name="Mode terrain", exact=True).click()
     transit = page.get_by_role("button", name="Mode transit", exact=True)
     statut = page.locator("[data-camionnage]")
@@ -356,7 +362,7 @@ def test_transit_suit_le_gps_et_accepte_une_destination(page):
     expect(adresse).to_be_hidden()
     expect(carte.get_by_role("link", name="QURU (44 cm)")).to_be_visible()
 
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("14 rue de l’ég")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("14 rue de l’ég")
     page.get_by_role("option", name="14 rue de l'Église").click()
     page.get_by_role("link", name="14 rue de l'Église", exact=True).click()
     expect(statut).to_contain_text("Destination · Zone interdite")
@@ -404,7 +410,7 @@ def test_transit_centre_la_carte_sur_le_gps_sans_arbre(page, recherche):
 
 def test_transit_restaure_la_recherche_dans_l_historique(page):
     page.goto("/infoarbo/transit?q=12+rue+de+l%27%C3%89glise")
-    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
     rechercher = page.get_by_role("button", name="Rechercher")
     statut = page.locator("[data-camionnage]")
     adresse = "12 rue de l'Église"
@@ -446,7 +452,7 @@ def test_bouton_transit_conserve_la_destination_si_le_gps_est_refuse(page):
     };""")
     q = "14 rue de l'Église"
     page.goto("/infoarbo/terrain?q=14+rue+de+l%27%C3%89glise")
-    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
     page.get_by_role("link", name=q, exact=True).click()
     page.get_by_role("link", name="ACSA (35 cm)", exact=True).click()
     arbre = page.get_by_role("heading", name="Érable argenté · nº 535")
@@ -487,15 +493,15 @@ def test_carte_propose_les_rues_et_filtre_apres_selection(page):
 
 
 @pytest.mark.parametrize(("mode", "champ", "saisie", "attendus"), (
-    ("terrain", "Adresse ou numéro d’emplacement", "42", ["Emplacement nº 42", "42 avenue du Parc"]),
-    ("cartes", "Adresse ou numéro d’emplacement", "14 egl", ["14 rue de l'Église", "14 place de l'Église"]),
+    ("terrain", "Adresse, numéro d’emplacement ou cour de service", "42", ["Emplacement nº 42", "42 avenue du Parc"]),
+    ("cartes", "Adresse, numéro d’emplacement ou cour de service", "14 egl", ["14 rue de l'Église", "14 place de l'Église"]),
     ("cartes", "Rue ou parc", "parc", ["Parc Wilson", "Parc du quartier"]),
 ))
 def test_autocompletion_priorise_l_arrondissement_prefere(page, mode, champ, saisie, attendus):
-    page.goto("/infoarbo/options")
+    page.goto("/infoarbo/preferences")
     page.get_by_label("Arrondissement préféré").select_option("VER")
     page.get_by_role("button", name="Enregistrer").click()
-    expect(page.get_by_role("status")).to_have_text("Options enregistrées.")
+    expect(page.get_by_role("status")).to_have_text("Préférences enregistrées.")
 
     page.goto(f"/infoarbo/{mode}")
     recherche = page.get_by_role("combobox", name=champ)
@@ -517,10 +523,103 @@ def test_champ_rue_ou_parc_aligne_avec_les_selecteurs(page):
         assert champ["height"] == pytest.approx(selecteur["height"], abs=1)
 
 
+def test_choisir_une_cour_de_service_comme_adresse_de_depart(page):
+    page.goto("/infoarbo/preferences")
+    cour = page.get_by_label("Cour de service comme point de départ")
+    adresse = page.get_by_label("Adresse de départ en mode terrain")
+    expect(adresse).to_be_enabled()
+    cour.select_option("3237")
+    expect(adresse).to_be_disabled()
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(cour).to_have_value("3237")
+    page.goto("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise")
+    expect(page.get_by_role("region", name="Distance routière estimée")).to_contain_text("20 rue des Ateliers")
+    trajet = page.get_by_role("link", name="Google Maps")
+    assert parse_qs(urlsplit(trajet.get_attribute("href")).query)["origin"] == ["20 rue des Ateliers, Montréal, QC"]
+
+
+@pytest.mark.parametrize(("chemin", "section"), (
+    ("/infoarbo/cartes", "#arbres-par-rue"),
+    ("/infoarbo/cartes", "#canopee-par-quartier"),
+    ("/infoarbo/terrain?q=20+rue+des+Ateliers", "#destination"),
+    ("/infoarbo/terrain?q=20+rue+des+Ateliers&camionnage=1", "#destination"),
+), ids=("arbres", "canopee", "terrain", "transit"))
+def test_carte_applique_la_preference_d_affichage_des_cours(page, chemin, section):
+    page.goto(chemin)
+    zone = page.locator(section)
+    afficher = page.get_by_role("checkbox", name="Afficher les cours de service")
+    expect(afficher).to_have_count(0)
+    marqueur = zone.get_by_role("button", name="Ateliers municipaux de Verdun · Verdun")
+    expect(marqueur).to_be_visible()
+    expect(marqueur).to_have_css("display", "grid")
+    if section != "#canopee-par-quartier":
+        zone.get_by_role("checkbox", name="Afficher les arbres").uncheck()
+        expect(marqueur).to_be_visible()
+    marqueur.click()
+    expect(zone.get_by_text("Verdun · 20 rue des Ateliers", exact=True)).to_be_visible()
+
+    page.goto("/infoarbo/preferences")
+    expect(afficher).to_be_checked()
+    afficher.uncheck()
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(afficher).not_to_be_checked()
+    page.goto(chemin)
+    expect(zone.locator("[data-agrandir-carte]")).to_be_visible()
+    expect(marqueur).to_have_count(0)
+    expect(afficher).to_have_count(0)
+
+    page.goto("/infoarbo/preferences")
+    expect(afficher).not_to_be_checked()
+    afficher.check()
+    page.get_by_role("button", name="Enregistrer").click()
+    page.goto(chemin)
+    expect(marqueur).to_be_visible()
+
+
+@pytest.mark.parametrize("mode", ("terrain", "cartes"))
+def test_suggestion_de_cour_ouvre_le_bon_endroit(page, mode):
+    page.goto("/infoarbo/preferences")
+    page.get_by_role("checkbox", name="Afficher les cours de service").uncheck()
+    page.get_by_role("button", name="Enregistrer").click()
+    page.goto(f"/infoarbo/{mode}")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
+    champ.fill("cours")
+    page.get_by_role("option", name="Ateliers municipaux de Verdun · 20 rue des Ateliers").click()
+    if mode == "terrain":
+        expect(page.get_by_role("heading", name="Ateliers municipaux de Verdun", exact=True)).to_be_visible()
+    else:
+        expect(page.locator("[data-statut-repere]")).to_have_text("Ateliers municipaux de Verdun · 20 rue des Ateliers")
+
+
+@pytest.mark.parametrize("evenement", ("visibilitychange", "pageshow"))
+def test_annotations_restaurent_l_affichage_sans_repositionner_au_retour(page, evenement):
+    page.set_viewport_size({"width": 390, "height": 860})
+    page.goto("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise")
+    carte = page.locator("#carte-terrain")
+    annotation = carte.get_by_role("link", name="ACSA (32 cm)")
+    expect(annotation).to_be_visible()
+    carte.evaluate("""element => {
+        window.placements = 0;
+        const placer = L.Tooltip.prototype.setLatLng;
+        L.Tooltip.prototype.setLatLng = function (position) {
+            if (this.options.permanent) window.placements++;
+            return placer.call(this, position);
+        };
+        element.classList.add('ia-carte-zoom-en-cours');
+    }""")
+    expect(annotation).to_be_hidden()
+    page.evaluate("""type => {
+        if (type === 'pageshow') window.dispatchEvent(new PageTransitionEvent(type, {persisted: true}));
+        else document.dispatchEvent(new Event(type));
+    }""", evenement)
+    expect(annotation).to_be_visible()
+    assert page.evaluate("window.placements") == 0
+
+
 @pytest.mark.parametrize("mode", ("terrain", "cartes"))
 def test_recherche_adresse_abregee_sans_choisir_de_suggestion(page, mode):
     page.goto(f"/infoarbo/{mode}")
-    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
     champ.fill("5085 cote")
     champ.press("Enter")
     adresse = "5085 chemin de la Côte-Saint-Antoine"
@@ -531,12 +630,16 @@ def test_recherche_adresse_abregee_sans_choisir_de_suggestion(page, mode):
 
 
 @pytest.mark.parametrize("page_interne", ("terrain", "transit", "cartes"))
-def test_options_accessibles_depuis_l_accueil(page, page_interne):
+def test_menu_accessible_dans_l_entete(page, page_interne):
     page.goto(f"/infoarbo/{page_interne}")
-    options = page.get_by_role("link", name="Options", exact=True)
-    expect(options).to_have_count(0)
-    page.get_by_role("link", name="Info Arbo Montréal", exact=True).click()
-    expect(options).to_have_count(1)
+    entete = page.locator("header.ia-entete")
+    menu = entete.get_by_label("Menu InfoArbo", exact=True).first
+    preferences = entete.get_by_role("link", name="Préférences", exact=True)
+    expect(preferences).to_be_hidden()
+    menu.press("Enter")
+    expect(preferences).to_be_visible()
+    entete.get_by_role("link", name="À propos", exact=True).click()
+    expect(page.get_by_role("heading", name="À propos", exact=True)).to_be_visible()
 
 
 @pytest.mark.parametrize(("mode", "carte_id"), (
@@ -594,7 +697,7 @@ def test_zoom_canopee_sans_bouton(page, geste):
     image = carte.evaluate("canvas => canvas.toDataURL()")
 
     if geste == "molette":
-        carte.hover()
+        page.locator("#carte-canopee").get_by_role("button", name="Ateliers municipaux de Verdun · Verdun").hover()
         page.mouse.wheel(0, -180)
     else:
         ecarter_deux_doigts(page, carte)
@@ -645,7 +748,7 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
     page.goto(f"/infoarbo/{mode}")
     if mode == "cartes":
         page.get_by_label("Minimum", exact=True).fill("")
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("12 rue de l'Église")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("12 rue de l'Église")
     page.get_by_role("button", name="Rechercher" if mode == "terrain" else "Centrer", exact=True).click()
     carte = page.locator(f"#{identifiant}")
     expect(carte).to_be_visible()
@@ -668,11 +771,11 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
     assert 0 <= cadre["x"] + cadre["width"] - position["x"] - position["width"] < 32
     assert 0 <= position["y"] - cadre["y"] < 32
     bouton.click()
-    expect(bouton).to_have_text("Réduire la carte")
+    expect(bouton).to_have_attribute("aria-label", "Réduire la carte")
     expect(bouton).to_have_attribute("aria-expanded", "true")
     assert carte.bounding_box()["height"] > cadre["height"]
     bouton.click()
-    expect(bouton).to_have_text("Agrandir la carte")
+    expect(bouton).to_have_attribute("aria-label", "Agrandir la carte")
     expect(bouton).to_have_attribute("aria-expanded", "false")
     assert carte.bounding_box()["height"] == pytest.approx(cadre["height"])
 
@@ -687,7 +790,7 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
     expect(arbres).to_be_visible()
 
     if mode == "terrain":
-        page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("#42")
+        page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("#42")
         page.get_by_role("button", name="Rechercher").click()
         page.get_by_role("link", name="Chêne rouge · nº 42").click()
         expect(page.get_by_role("heading", name="Chêne rouge · nº 42")).to_be_visible()
@@ -697,12 +800,93 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
         expect(carte).to_be_visible()
 
 
+def angle_fond(fond):
+    return fond.evaluate("""element => {
+        const matrice = new DOMMatrix(getComputedStyle(element).transform);
+        return Math.atan2(matrice.b, matrice.a) * 180 / Math.PI;
+    }""")
+
+
+@pytest.mark.parametrize(("chemin", "identifiant"), (
+    ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise", "carte-terrain"),
+    ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise&camionnage=1", "carte-terrain"),
+    ("/infoarbo/cartes", "carte-osm-arbres"),
+), ids=("terrain", "transit", "arbres"))
+def test_rotation_leaflet_par_pas_et_retour_au_nord(page, chemin, identifiant):
+    page.goto(chemin)
+    carte = page.locator(f"#{identifiant}")
+    fond = carte.locator(".leaflet-rotate-pane")
+    droite = page.locator(f'[data-rotation-carte="55"][aria-controls="{identifiant}"]')
+    gauche = page.locator(f'[data-rotation-carte="-30"][aria-controls="{identifiant}"]')
+    nord = page.locator(f'[data-rotation-carte="0"][aria-controls="{identifiant}"]')
+
+    expect(fond.locator(".leaflet-tile-loaded").first).to_be_attached()
+    if "camionnage=1" in chemin:
+        expect(fond.locator(".leaflet-reseau-camionnage-pane img").first).to_be_attached()
+    for commande, angle in (
+        (droite, 55), (droite, 145), (gauche, 55), (gauche, -35), (nord, 0),
+        (gauche, -30), (gauche, -120), (gauche, 150), (gauche, 60), (gauche, -30), (droite, 60), (nord, 0),
+    ):
+        commande.click()
+        assert angle_fond(fond) == pytest.approx(angle, abs=0.01)
+        expect(droite).to_have_attribute("aria-label", f"Tourner de {90 if angle else 55}° à droite")
+        expect(gauche).to_have_attribute("aria-label", f"Tourner de {90 if angle else 30}° à gauche")
+
+
+def test_rotation_terrain_garde_le_trait_et_l_etiquette_sur_l_arbre(page):
+    page.set_viewport_size({"width": 390, "height": 860})
+    page.goto("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise")
+    carte = page.locator("#carte-terrain")
+    etiquette = carte.get_by_role("link", name="ACSA (32 cm)")
+    expect(etiquette).to_be_visible()
+    page.get_by_role("button", name="Tourner de 55° à droite").click()
+    carte.get_by_role("button", name="Zoom arrière").click()
+    expect(etiquette).to_be_visible()
+    assert carte.evaluate("""element => {
+        const trait = element.querySelector('.leaflet-overlay-pane path:not(.leaflet-interactive)');
+        const arbre = element.querySelector('path[fill="#005eb8"]');
+        const etiquette = element.querySelector('.ia-terrain-etiquette');
+        const matrice = trait.getScreenCTM();
+        const debut = trait.getPointAtLength(0).matrixTransform(matrice);
+        const fin = trait.getPointAtLength(trait.getTotalLength()).matrixTransform(matrice);
+        const centre = (repere) => {
+            const r = repere.getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2];
+        };
+        const distance = ({x, y}, [cx, cy]) => Math.hypot(x - cx, y - cy);
+        return distance(debut, centre(arbre)) < 2 && distance(fin, centre(etiquette)) < 3 &&
+            getComputedStyle(etiquette.closest('.leaflet-norotate-pane')).transform === 'none';
+    }""")
+    etiquette.click()
+    expect(page.get_by_role("heading", name="Érable argenté · nº 42")).to_be_visible()
+    assert angle_fond(carte.locator(".leaflet-rotate-pane")) == pytest.approx(55, abs=0.01)
+
+
+def test_rotation_canopee_redessine_le_fond_ainsi_que_les_reperes(page):
+    page.goto("/infoarbo/cartes")
+    section = page.locator("#canopee-par-quartier")
+    canvas = section.locator("canvas")
+    cour = section.get_by_role("button", name="Ateliers municipaux de Verdun · Verdun")
+    expect(cour).to_be_visible()
+    image = canvas.evaluate("canvas => canvas.toDataURL()")
+    position = cour.evaluate("element => [element.offsetLeft, element.offsetTop]")
+    section.get_by_role("button", name="Tourner de 55° à droite").click()
+    expect(section.get_by_role("button", name="Tourner de 90° à droite")).to_be_visible()
+    page.wait_for_function("image => document.querySelector('#carte-canopee-graphique').toDataURL() !== image", arg=image)
+    assert cour.evaluate("element => [element.offsetLeft, element.offsetTop]") != position
+    cour.click()
+    expect(section.get_by_text("Verdun · 20 rue des Ateliers", exact=True)).to_be_visible()
+    section.get_by_role("button", name="Revenir au nord").click()
+    page.wait_for_function("image => document.querySelector('#carte-canopee-graphique').toDataURL() === image", arg=image)
+    assert cour.evaluate("element => [element.offsetLeft, element.offsetTop]") == position
+
+
 def test_carte_des_arbres_recentree_et_alignee_au_zoom_maximal(page):
     page.context.grant_permissions(["geolocation"])
     page.context.set_geolocation({"latitude": 45.459, "longitude": -73.57})
     page.goto("/infoarbo/cartes")
     page.get_by_label("Minimum", exact=True).fill("")
-    page.get_by_role("combobox", name="Adresse ou numéro d’emplacement").fill("#42")
+    page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service").fill("#42")
     page.get_by_role("option", name="Emplacement nº 42").click()
     page.get_by_role("button", name="Chêne rouge · nº 42 · Parc du quartier · Lachine").click()
     carte = page.get_by_role("region", name="OpenStreetMap et localisation des arbres publics")
@@ -721,11 +905,20 @@ def test_carte_des_arbres_recentree_et_alignee_au_zoom_maximal(page):
     expect(zoom).to_have_attribute("aria-disabled", "true")
     page.get_by_role("button", name="Arrêter le suivi GPS").click()
     expect(page.get_by_role("button", name="Ma position")).to_have_attribute("aria-pressed", "false")
+    page.locator('[data-rotation-carte="55"][aria-controls="carte-osm-arbres"]').click()
+    dimensions = carte.bounding_box()
+    carte.click(position={"x": dimensions["width"] / 2, "y": dimensions["height"] / 2})
+    expect(carte.locator(".leaflet-popup")).to_contain_text("Érable argenté")
+    cadrer = page.get_by_role("button", name="Cadrer les résultats")
+    expect(cadrer.locator("svg")).to_be_visible()
+    expect(cadrer).to_have_text("")
+    cadrer.click()
+    expect(zoom).not_to_have_attribute("aria-disabled", "true")
 
 
 def test_suggestion_emplacement_au_clavier(page):
     page.goto("/infoarbo/terrain")
-    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
     champ.fill("#0042")
     option = page.get_by_role("option", name="Emplacement nº 42")
     expect(option).to_be_visible()
@@ -747,7 +940,7 @@ def test_suggestion_emplacement_au_clavier(page):
 @pytest.mark.browser_context_args(viewport={"width": 390, "height": 860}, has_touch=True)
 def test_suggestion_adresse_sur_mobile(page):
     page.goto("/infoarbo/terrain")
-    champ = page.get_by_role("combobox", name="Adresse ou numéro d’emplacement")
+    champ = page.get_by_role("combobox", name="Adresse, numéro d’emplacement ou cour de service")
     champ.fill("14 rue de l'egl")
     option = page.get_by_role("option", name="14 rue de l'Église")
     expect(option).to_be_visible()

@@ -81,7 +81,7 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   d’un arbre voisin. Garde l’index SQLite hors du catalogue public.
 - Pour le mode terrain, affiche l’attribution OpenStreetMap sur la carte.
   Annote sur la carte les arbres les plus proches à moins de 50 m selon
-  la limite choisie dans les options. La valeur par défaut est de dix arbres.
+  la limite choisie dans les préférences. La valeur par défaut est de dix arbres.
   Chaque étiquette affiche les quatre premières lettres du sigle et le DHP
   et permet de sélectionner l’arbre. Le repère affiche le numéro
   d’emplacement dans son infobulle. Calcule la distance
@@ -98,10 +98,24 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   Affiche le réseau filaire du MTMD par le service WMS `aq_camion` avec sa
   légende. Applique le rayon et la limite du mode terrain aux arbres voisins du GPS.
   Conserve la recherche et le choix parmi plusieurs résultats dans l’URL. Garde
-  les coordonnées GPS hors de l’URL. Le lien vers les options se trouve sur l’accueil.
+  les coordonnées GPS hors de l’URL. Les préférences et la page « À propos » se trouvent dans le menu de l’en-tête.
 - Sur les cartes Leaflet, conserve le cadrage lors de l’agrandissement
   et masque ensemble les arbres, leurs annotations et leurs traits.
   Prends en charge le zoom à la molette et par pincement sur les cartes.
+  Garde les étiquettes déjà placées dans le cadre et rétablis leur affichage
+  au retour dans la page.
+- Depuis le nord, tourne les cartes de 55° à droite ou de 30° à gauche.
+  Applique ensuite des pas de 90° jusqu’au retour au nord et garde les
+  étiquettes horizontales.
+  Dans Leaflet, place le réseau de camionnage dans le panneau des tuiles
+  et dessine les arbres de la carte générale en coordonnées écran.
+- Identifie les cours de service par `buildingid` dans `references/cours-de-service.csv`.
+  Utilise l’adresse du bâtiment synchronisé et les adresses ponctuelles pour
+  placer les repères. Présente les coordonnées de secours comme indicatives.
+  Garde la couche des cours de service indépendante de celle des arbres.
+  Contrôle son affichage sur toutes les cartes depuis les préférences et
+  conserve l’adresse de départ manuelle quand une cour est choisie. Propose
+  aussi les cours dans la recherche du mode terrain et de la carte des arbres publics.
 - Dans les suggestions et la recherche d’adresses, privilégie les préfixes
   exacts avant les correspondances approximatives. Lors d’une recherche civique,
   conserve le numéro saisi et affiche les résultats ambigus pour que l’utilisateur
@@ -160,6 +174,8 @@ Exécute les commandes suivantes depuis `infoarbo/`.
 - `just sync data quartierreferencehabitation.geojson` télécharge les limites
   des quartiers pour le rapprochement avec la canopée de 2019.
 - `just sync data adresses.csv` actualise les adresses du prochain `just publier`.
+- `just sync data batiments-municipaux.csv` actualise les adresses des cours
+  de service. Le cycle mensuel synchronise aussi cette source.
 - `just site` lance l’aperçu Flask à `/infoarbo/` et écoute sur `0.0.0.0:5000`.
 - `just site-https` lance l’aperçu HTTPS sur `0.0.0.0:5443` avec un certificat
   temporaire OpenSSL. Passe le port, le certificat et sa clé pour utiliser tes

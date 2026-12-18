@@ -410,7 +410,7 @@ def arbres_voisins(base, point):
     return [{**arbre, "distance": int(distance)} for distance, arbre in voisins]
 
 
-def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT):
+def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT, cour=None):
     with ouvrir_index(chemin) as base:
         meta = base.execute("SELECT empreinte, capture FROM metadonnees").fetchone()
         arbres, adresses, voisins = [], [], []
@@ -430,11 +430,18 @@ def rechercher(chemin, recherche, selection, adresse_id=None, *, nombre_arbres=A
                                                        choix_adresse[1] if choix_adresse else adresse_id)
         adresse_choisie = next((adresse for adresse in adresses if f"adresse:{adresse['id']}" == selection), None)
         adresse_reference = adresse_choisie or next((adresse for adresse in adresses if adresse["id"] == adresse_id), None)
-        if adresse_reference is None and len(adresses) == 1:
+        if cour:
+            civique, _, rue = cour["adresse"].partition(" ")
+            lat, lon = cour["position"] or (None, None)
+            adresse_reference = {"id": None, "civique": civique, "rue": rue, "latitude": lat, "longitude": lon,
+                                 "cour": cour["nom"], "indicatif": cour["indicatif"], "arrondissement": cour["arrondissement"]}
+        elif adresse_reference is None and len(adresses) == 1:
             adresse_reference = adresses[0]
         if adresse_reference is not None:
             adresse_reference = dict(adresse_reference)
-            voisins = arbres_voisins(base, (adresse_reference["latitude"], adresse_reference["longitude"]))
+            point = coordonnees(adresse_reference["latitude"], adresse_reference["longitude"])
+            if point:
+                voisins = arbres_voisins(base, point)
 
         ids_voisins = {arbre["id"] for arbre in voisins}
         arbres_exacts = [dict(arbre) for arbre in arbres[:MAX_RESULTATS]]
@@ -541,7 +548,7 @@ def points_carte(vue, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT):
     if not vue:
         return []
     lieu, proximite, arbre = vue["lieu"], vue["proximite"], vue["arbre"]
-    id_selection = arbre["id"] if arbre and vue["adresse_voisine"] is not None else None
+    id_selection = arbre["id"] if arbre and (proximite or vue["adresse_voisine"] is not None) else None
     if proximite:
         voisins = proximite["arbres"][:nombre_arbres]
         if (arbre and arbre.get("coordonnees") and not arbre.get("coordonnees_adresse")
@@ -561,7 +568,7 @@ def points_carte(vue, nombre_arbres=ARBRES_PROCHES_PAR_DEFAUT):
             arbres_affiches += est_un_arbre
             selectionne = est_un_arbre and entree["id"] == id_selection and not entree.get("coordonnees_adresse")
             adresse = " ".join(partie for partie in (entree["civique"], entree["rue"]) if partie)
-            libelle = adresse or entree.get("parc")
+            libelle = entree.get("cour") or adresse or entree.get("parc")
             if selectionne:
                 libelle = f"Arbre sélectionné · {libelle}" if libelle else "Arbre sélectionné"
             elif not libelle:

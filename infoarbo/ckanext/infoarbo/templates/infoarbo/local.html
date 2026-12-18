@@ -8,11 +8,7 @@
 </head>
 <body class="ia-local">
     <a class="ia-saut" href="#contenu-infoarbo">Aller au contenu</a>
-    <header class="ia-entete">
-        <div class="ia-largeur">
-            <a class="ia-marque" href="{{ lien('infoarbo.accueil') }}">{{ nom_site }}</a>
-        </div>
-    </header>
+    {% block header %}{% endblock %}
     <main>
         {% block primary_content %}{% endblock %}
     </main>

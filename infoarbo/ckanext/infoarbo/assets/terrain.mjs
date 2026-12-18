@@ -20,7 +20,8 @@ async function chargerFragment(url, nom, signal) {
 const contenu = document.querySelector("[data-terrain-contenu]");
 const conteneurCarte = contenu.querySelector("[data-points-terrain]");
 if (conteneurCarte && window.L) {
-    const actualiserCarte = preparerCarteTerrain(conteneurCarte, contenu.querySelector("[data-statut-tuiles]"));
+    const cours = JSON.parse(formulaire.closest("[data-cours-service]").dataset.coursService);
+    const actualiserCarte = preparerCarteTerrain(conteneurCarte, contenu.querySelector("[data-statut-tuiles]"), cours);
     const destination = contenu.querySelector("#destination");
     const boutonTransit = document.querySelector("[data-mode-transit]");
     const etatTransit = boutonTransit.querySelector("[data-etat-transit]");

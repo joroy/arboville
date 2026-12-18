@@ -907,7 +907,8 @@ class TestInfoArbo:
                         "liste-arrondissements.csv": b"Nom officiel,Acronyme\nLachine,LAC\n",
                         "quartierreferencehabitation.geojson": json.dumps(quartiers).encode(),
                         "adresses.csv": (b"ADDR_DE,ADDR_A,ORIENTATION,GENERIQUE,LIEN,SPECIFIQUE,LATITUDE,LONGITUDE\n"
-                                         b"12,12,X,boulevard,,Saint-Joseph,45.43001,-73.67\n")}
+                                         b"12,12,X,boulevard,,Saint-Joseph,45.43001,-73.67\n"),
+                        "batiments-municipaux.csv": b"buildingid,address\n3434,12 boulevard Saint-Joseph\n"}
         self.substitute_wget(contenu, sources={**referentiels, "entraves-travaux-en-cours.csv": b"permis\n"})
         self.database = donnees / "infoarbo.duckdb"
         destination = self.root / "publication locale"
@@ -920,6 +921,7 @@ class TestInfoArbo:
 
         telechargements = (self.root / "telechargements.log").read_text().splitlines()
         assert telechargements == ["arbres-publics.csv"] + list(referentiels) * 3
+        assert (donnees / "batiments-municipaux.csv").read_bytes() == referentiels["batiments-municipaux.csv"]
         assert releve.read_bytes() == contenu
         assert archive.read_bytes() == ancienne
         archives = sorted(self.snapshots.glob("arbres-publics-*.csv"))

@@ -1,4 +1,5 @@
-import { creerCarteOpenStreetMap, normaliser, preparerFiltreArbres } from "./carte-osm.mjs";
+import { activerAgrandissementCarte, activerRotationCarte, creerCarteOpenStreetMap, normaliser, preparerFiltreArbres } from "./carte-osm.mjs";
+import { annoterCoursCanevas } from "./cours-carte.mjs";
 import { activerReperes, activerSuggestions } from "./recherche-terrain.mjs";
 
 const nombre = new Intl.NumberFormat("fr-CA", { maximumFractionDigits: 1 });
@@ -36,12 +37,21 @@ function cadrage(points) {
 
 function vueCarte(section, limites, dessiner) {
     const canvas = section.querySelector("canvas");
+    const panneau = canvas.closest(".ia-carte-panneau");
+    activerAgrandissementCarte(panneau);
     const contexte = canvas.getContext("2d");
     let bornes = limites;
     let zoom = 1;
     let dx = 0, dy = 0;
+    let angleCadrage = 0;
     const contacts = new Map();
     let prochaineImage;
+    const lireAngle = activerRotationCarte(panneau, (angle, precedent) => {
+        const ecart = (angle - precedent) * Math.PI / 180;
+        const cos = Math.cos(ecart), sin = Math.sin(ecart);
+        [dx, dy] = [dx * cos - dy * sin, dx * sin + dy * cos];
+        rafraichir();
+    });
 
     function rafraichir() {
         cancelAnimationFrame(prochaineImage);
@@ -55,18 +65,27 @@ function vueCarte(section, limites, dessiner) {
             contexte.fillStyle = "#edf4f5";
             contexte.fillRect(0, 0, largeur, hauteur);
             const [ouest, sud, est, nord] = bornes;
+            const largeurGeo = Math.max(est - ouest, 0.005) * ECHELLE_LONGITUDE;
+            const hauteurGeo = Math.max(nord - sud, 0.005);
+            const cosCadrage = Math.abs(Math.cos(angleCadrage)), sinCadrage = Math.abs(Math.sin(angleCadrage));
             const echelle = zoom * Math.min(
-                (largeur - 32) / (Math.max(est - ouest, 0.005) * ECHELLE_LONGITUDE),
-                (hauteur - 46) / Math.max(nord - sud, 0.005),
+                (largeur - 32) / (largeurGeo * cosCadrage + hauteurGeo * sinCadrage),
+                (hauteur - 46) / (largeurGeo * sinCadrage + hauteurGeo * cosCadrage),
             );
             const cx = (ouest + est) / 2, cy = (sud + nord) / 2;
-            dessiner(contexte, (lon, lat) => [largeur / 2 + dx + (lon - cx) * echelle * ECHELLE_LONGITUDE,
-                                             hauteur / 2 + dy - (lat - cy) * echelle]);
+            const angle = lireAngle() * Math.PI / 180;
+            const cos = Math.cos(angle), sin = Math.sin(angle);
+            dessiner(contexte, (lon, lat) => {
+                const x = (lon - cx) * echelle * ECHELLE_LONGITUDE;
+                const y = (cy - lat) * echelle;
+                return [largeur / 2 + dx + x * cos - y * sin, hauteur / 2 + dy + x * sin + y * cos];
+            });
         });
     }
 
     function ajuster(nouvellesBornes) {
         bornes = nouvellesBornes;
+        angleCadrage = lireAngle() * Math.PI / 180;
         zoom = 1;
         dx = dy = 0;
         rafraichir();
@@ -90,7 +109,7 @@ function vueCarte(section, limites, dessiner) {
         bouton.addEventListener("click", () => agrandir(Number(bouton.dataset.zoom)));
     });
     section.querySelector("[data-recentrer]").addEventListener("click", () => ajuster(limites));
-    canvas.addEventListener("wheel", (event) => {
+    canvas.parentElement.addEventListener("wheel", (event) => {
         event.preventDefault();
         const unite = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
         agrandir(Math.exp(-event.deltaY * unite / 300), ...positionPointeur(event));
@@ -168,7 +187,7 @@ function ajouterLigne(tableau, libelle, valeurs, action, arrondissement) {
     for (const valeur of valeurs) ligne.insertCell().textContent = texte(valeur);
 }
 
-function completerCarteArbres(section, donnees, quartiers) {
+function completerCarteArbres(section, donnees, quartiers, cours) {
     const { points, arrondissements, rues, essences, capture } = donnees;
     const arrond = section.querySelector("[data-arrond]");
     const essence = section.querySelector("[data-essence]");
@@ -195,7 +214,7 @@ function completerCarteArbres(section, donnees, quartiers) {
     const limites = cadrage(points);
     const filtrer = preparerFiltreArbres(donnees);
     section.querySelector(".ia-carte-interface").hidden = false;
-    const vue = creerCarteOpenStreetMap(section, donnees, quartiers, limites);
+    const vue = creerCarteOpenStreetMap(section, donnees, quartiers, limites, cours);
     activerReperes(section.querySelector("[data-repere-carte]"), ({ position, arbre }) => vue.centrer(position, arbre));
     const cle = (nom) => nom.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "");
     const prefere = cle(section.dataset.arrondissementPrefere || "");
@@ -270,7 +289,7 @@ function completerCarteArbres(section, donnees, quartiers) {
     actualiser(arrond.value !== "");
 }
 
-function completerCarteCanopee(section, quartiers) {
+function completerCarteCanopee(section, quartiers, cours) {
     const canopee = section.querySelector("[data-canopee]");
     const densite = section.querySelector("[data-densite]");
     const statut = section.querySelector(".ia-carte-statut");
@@ -279,6 +298,7 @@ function completerCarteCanopee(section, quartiers) {
     const limite = cadrage(quartiers.flatMap((q) => q.anneaux.flat()));
     let retenus = new Set();
     const comparables = quartiers.filter(({ properties: p }) => p.canopee_pct !== null && p.grands_arbres_km2 !== null);
+    const annoterCours = annoterCoursCanevas(section, cours);
     const vue = vueCarte(section, limite, (contexte, projeter) => {
         for (const quartier of quartiers) {
             const { canopee_pct, grands_arbres_km2 } = quartier.properties;
@@ -286,6 +306,7 @@ function completerCarteCanopee(section, quartiers) {
                 canopee_pct === null || grands_arbres_km2 === null ? "#e0dfe2" : "#a8cebf";
             peindreQuartier(contexte, projeter, quartier, couleur);
         }
+        annoterCours(projeter);
     });
 
     function actualiser() {
@@ -311,15 +332,16 @@ function completerCarteCanopee(section, quartiers) {
 async function ouvrirCartes() {
     const arbres = document.querySelector("[data-carte-arbres]");
     const canopee = document.querySelector("[data-carte-canopee]");
+    const cours = JSON.parse(document.querySelector("[data-cours-service]").dataset.coursService);
     const fond = canopee ? charger(canopee.dataset.carteCanopee).then((donnees) =>
         donnees.features.map((feature) => ({ ...feature, anneaux: anneaux(feature.geometry) }))) : Promise.resolve([]);
     const signaler = (section) => { section.querySelector(".ia-carte-statut").textContent = "Cette carte est indisponible."; };
     if (arbres) {
         Promise.all([charger(arbres.dataset.carteArbres), fond.catch(() => [])])
-            .then(([donnees, quartiers]) => completerCarteArbres(arbres, donnees, quartiers))
+            .then(([donnees, quartiers]) => completerCarteArbres(arbres, donnees, quartiers, cours))
             .catch(() => signaler(arbres));
     }
-    if (canopee) fond.then((quartiers) => completerCarteCanopee(canopee, quartiers)).catch(() => signaler(canopee));
+    if (canopee) fond.then((quartiers) => completerCarteCanopee(canopee, quartiers, cours)).catch(() => signaler(canopee));
 }
 
 ouvrirCartes();

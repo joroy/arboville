@@ -50,21 +50,23 @@
     <section id="destination" aria-labelledby="terrain-destination"{% if not (lieu or points_carte) %} hidden{% endif %}>
         <div data-terrain-zone="destination">
         <h2 id="terrain-destination">
-            {% if arbre %}{{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
+            {% if lieu and lieu.cour %}{{ lieu.cour }}
+            {% elif arbre %}{{ arbre.essence or arbre.latin or 'Arbre recensé' }}{% if arbre.numero %} · nº {{ arbre.numero }}{% endif %}
             {% elif lieu %}{{ adresse(lieu) }}
             {% else %}Carte des résultats{% endif %}
         </h2>
         {% if lieu %}
+        {% if lieu.cour %}<p>{{ adresse(lieu) }} · {{ lieu.arrondissement }}{% if lieu.indicatif %} · Repère indicatif{% endif %}</p>{% endif %}
         {% if arbre %}
         {% if vue.arbre_auto %}<p>Arbre le plus proche du {{ adresse(lieu) }} · {{ arbre.distance }} m</p>{% endif %}
         <p>{% if adresse(arbre) %}{{ adresse(arbre) }}{% elif arbre.parc %}{{ arbre.parc }}{% endif %}{% if arbre.arrondissement %} · {{ arbre.arrondissement }}{% endif %}</p>
-        {% else %}
+        {% elif not lieu.cour %}
         <p>Adresse officielle de Montréal{% if not vue.arbres and not vue.proximite %}. Aucun arbre du relevé ne correspond à cette adresse ni à ses environs immédiats{% endif %}.</p>
         {% endif %}
         {% if liens %}
         <div class="ia-terrain-actions">
-            <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Itinéraire Google Maps</a>
-            {% if liens.panorama %}<a class="ia-bouton ia-bouton-secondaire" href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Voir dans Street View</a>{% endif %}
+            <a class="ia-bouton" href="{{ liens.trajet }}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+            {% if liens.panorama %}<a class="ia-bouton ia-bouton-secondaire" href="{{ liens.panorama }}" target="_blank" rel="noopener noreferrer">Street View</a>{% endif %}
         </div>
         {% else %}
         <p>Aucune adresse complète ni coordonnée pour cet arbre.</p>

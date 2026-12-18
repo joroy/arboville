@@ -115,7 +115,7 @@ def test_accueil_et_catalogue_des_artefacts(portail):
         assert reponse.headers["X-Content-Type-Options"] == "nosniff"
 
 
-@pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/options"))
+@pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/preferences"))
 def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chemin):
     version = "a1b2c3d4" * 5
     monkeypatch.setenv("INFOARBO_VERSION", version)
@@ -129,7 +129,7 @@ def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chem
     pied = page.split("</main>", 1)[1]
     assert 'aria-label="Attribution des données"' in pied
     assert 'Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0' in pied
-    assert f"Commit Git <code>{version}</code>" in pied
+    assert f'Commit Git <code title="{version}">{version[:8]}</code>' in pied
     assert ('href="/infoarbo/catalogue.json">Catalogue en JSON</a>' in pied) == (chemin == "/infoarbo/")
 
 
@@ -138,7 +138,8 @@ def test_gabarit_herite_du_theme_actif():
     app.jinja_loader = ChoiceLoader([
         DictLoader({"page.html": (
             "<head>{% block styles %}<link href='/theme.css'>{% endblock %}</head>"
-            "<header>Navigation du thème</header>{% block primary_content %}{% endblock %}"
+            "{% block header %}<header>Navigation du thème</header>{% endblock %}"
+            "{% block primary_content %}{% endblock %}"
             "{% block footer %}<footer>Pied de page du thème</footer>{% endblock %}"
         )}),
         FileSystemLoader(PROJECT / "ckanext" / "infoarbo" / "templates"),
@@ -146,8 +147,26 @@ def test_gabarit_herite_du_theme_actif():
     app.register_blueprint(creer_routes(dict, cadre="page.html"))
     page = app.test_client().get("/infoarbo/").get_data(as_text=True)
     for texte in ("/theme.css", "/infoarbo/assets/infoarbo.css", "Navigation du thème",
+                   'href="/infoarbo/preferences">Préférences', 'href="/infoarbo/a-propos">À propos',
                    "Les arbres publics de Montréal", "Licence CC BY-NC-SA 4.0", "Pied de page du thème"):
         assert texte in page
+
+
+def test_a_propos_presente_la_derniere_capture(portail):
+    client, _, donnees, _ = portail
+    (donnees / "snapshots" / CAPTURE).touch()
+    page = client.get("/infoarbo/a-propos").text
+    assert "<h1>À propos</h1>" in page
+    assert f'href="/infoarbo/ressources/{CAPTURE}"' in page
+    assert 'href="/infoarbo/#sources"' in page
+
+
+@pytest.mark.parametrize("methode", ("GET", "POST"))
+def test_ancienne_route_options_redirige_vers_les_preferences(portail, methode):
+    client, *_ = portail
+    reponse = client.open("/infoarbo/options?enregistrees=1", method=methode)
+    assert reponse.status_code == 308
+    assert reponse.location == "/infoarbo/preferences?enregistrees=1"
 
 
 @pytest.mark.parametrize("acronyme", ["CDNNDG", "PMR"])
@@ -324,10 +343,13 @@ def test_cartes_et_exports_accessibles_depuis_le_catalogue(portail):
     assert 'data-carte-arbres="/infoarbo/telecharger/carte-arbres.json"' in page
     assert 'data-carte-canopee="/infoarbo/telecharger/carte-canopee.json"' in page
     assert 'id="carte-osm-arbres" data-carte-osm' in page
-    assert 'data-agrandir-carte aria-controls="carte-osm-arbres" aria-expanded="false">Agrandir la carte' in page
+    assert 'data-agrandir-carte aria-controls="carte-osm-arbres" aria-expanded="false"' in page
+    assert 'aria-label="Agrandir la carte"' in page
     assert 'src="/infoarbo/assets/leaflet/leaflet.js"' in page
+    assert 'src="/infoarbo/assets/leaflet/leaflet-rotate-0.3.0.js"' in page
     assert 'href="/infoarbo/assets/leaflet/leaflet.css"' in page
     assert client.get("/infoarbo/assets/leaflet/leaflet.js").status_code == 200
+    assert client.get("/infoarbo/assets/leaflet/leaflet-rotate-0.3.0.js").status_code == 200
     assert client.get("/infoarbo/ressources/diversite-par-arrondissement.csv").status_code == 200
 
 

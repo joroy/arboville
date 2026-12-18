@@ -124,7 +124,8 @@ def synchroniser_mensuel(donnees, urls, destination, capture_utc, *, reprendre=F
         print(archive, flush=True)
 
         with verrouiller(archives):
-            for fichier in ("canopee-2019.zip", "liste-arrondissements.csv", "quartierreferencehabitation.geojson", "adresses.csv"):
+            for fichier in ("canopee-2019.zip", "liste-arrondissements.csv", "quartierreferencehabitation.geojson",
+                            "adresses.csv", "batiments-municipaux.csv"):
                 lancer_just("sync", donnees, fichier, URLS=urls)
             lancer_just("ingest", DATA_DIR=donnees)
 

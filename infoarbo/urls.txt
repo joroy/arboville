@@ -3,6 +3,7 @@ https://donnees.montreal.ca/fr/dataset/36f48854-474b-43d2-a16d-a433da8a1447/reso
 https://donnees.montreal.ca/dataset/ddfdbcd9-de86-4b44-9b41-c293d7bfef14/resource/87af3a62-ee9a-40ad-b7d9-517ab3f12fad/download/liste-arrondissements.csv
 https://donnees.montreal.ca/dataset/f38c91a1-e33f-4475-a112-3b84b1c60c1e/resource/a80e611f-5336-4306-ba2a-fd657f0f00fa/download/quartierreferencehabitation.geojson
 https://donnees.montreal.ca/dataset/63317d72-426e-41fa-bfef-b0f28bb06ce1/resource/fed5fd02-5535-458e-b13f-66e7a31a6d78/download/adresses.csv
+https://donnees.montreal.ca/dataset/05ae679d-3fd5-4e00-ad11-19697e1e80ac/resource/1dfeb734-2b5e-47a9-ab3b-fb55e67b99f0/download/batiments-municipaux.csv
 https://donnees.montreal.ca/dataset/667342f7-f667-4c3c-9837-65e81312cd8d/resource/cc41b532-f12d-40fb-9f55-eb58c9a2b12b/download/entraves-travaux-en-cours.csv
 https://donnees.montreal.ca/dataset/667342f7-f667-4c3c-9837-65e81312cd8d/resource/a2bc8014-488c-495d-941b-e7ae1999d1bd/download/impacts-entraves-travaux-en-cours.csv
 https://donnees.montreal.ca/fr/dataset/47288f15-beca-4179-939d-fe3fbf5e5ae4/resource/f8bb5662-d44e-4ac5-a679-220f08ce9710/download/camion_zones.geojson
