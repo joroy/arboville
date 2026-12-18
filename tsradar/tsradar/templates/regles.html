@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titre %}Surveillance{% endblock %}
+{% block contenu %}
+    <h1>Surveillance</h1>
+    <form class="filtres" action="{{ url_for('regles') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="recherche">Mot clé ou expression
+            <input name="expression" value="{{ request.form.get('expression', '') }}" required>
+        </label>
+        <label>Début <input type="time" name="debut" value="{{ request.form.get('debut', '00:00') }}" required></label>
+        <label>Fin <input type="time" name="fin" value="{{ request.form.get('fin', '00:00') }}" required></label>
+        <button type="submit">Ajouter la règle</button>
+        <p class="meta aide">Heure de Montréal. Deux heures identiques couvrent toute la journée.</p>
+    </form>
+    {% if erreur %}<p class="erreur" role="alert">{{ erreur }}</p>{% endif %}
+    <ul class="resultats" aria-label="Règles de surveillance">
+        {% for regle in regles %}
+            <li class="regle">
+                <div>
+                    <strong>{{ regle.expression }}</strong>
+                    <span class="meta">{{ "Toute la journée" if regle.debut == regle.fin else regle.debut ~ " à " ~ regle.fin }} · {{ "Active" if regle.active else "Inactive" }}</span>
+                </div>
+                <form action="{{ url_for('regle', identifiant=regle.id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="active" value="{{ 0 if regle.active else 1 }}">
+                    <button class="secondaire" type="submit">{{ "Désactiver" if regle.active else "Activer" }}</button>
+                </form>
+            </li>
+        {% else %}
+            <li>Aucune règle de surveillance.</li>
+        {% endfor %}
+    </ul>
+{% endblock %}

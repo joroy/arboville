@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr-CA">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block titre %}{% endblock %} · TSRadar</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='tsradar.css') }}">
+</head>
+<body>
+    <header>
+        <div class="cadre entete">
+            <a class="marque" href="{{ url_for('captures') }}">TSRadar</a>
+            <nav aria-label="Navigation principale">
+                {% for route, libelle in [('captures', 'Captures'), ('regles', 'Surveillance'), ('notifications', 'Notifications')] %}
+                    <a href="{{ url_for(route) }}"{% if request.endpoint == route or (route == 'captures' and request.endpoint == 'capture') %} aria-current="page"{% endif %}>{{ libelle }}</a>
+                {% endfor %}
+            </nav>
+        </div>
+    </header>
+    <main class="cadre">
+        {% block contenu %}{% endblock %}
+    </main>
+</body>
+</html>

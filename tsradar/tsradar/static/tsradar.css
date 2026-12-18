@@ -1,0 +1,80 @@
+:root {
+    color-scheme: light;
+    font: 100%/1.5 system-ui, sans-serif;
+    color: #182720;
+    background: #f5f7f3;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+header { background: #152d25; color: white; }
+a { color: #135c46; text-underline-offset: .2em; }
+h1 { line-height: 1.1; margin: .5em 0 .75em; overflow-wrap: anywhere; }
+h2 { margin-top: 0; }
+
+.cadre {
+    width: min(100% - 2rem, 65rem);
+    margin-inline: auto;
+}
+
+.entete, nav, .regle {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1.5rem;
+}
+
+.entete { justify-content: space-between; padding-block: .9rem; }
+.entete a { color: inherit; text-decoration: none; }
+.entete a:hover, .entete a[aria-current] { text-decoration: underline; }
+.marque { font-size: 1.25rem; font-weight: 750; }
+main { padding-block: 2.5rem; }
+
+.filtres {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .75rem;
+    padding: 1.25rem;
+    background: #e7efe9;
+    border-radius: .75rem;
+}
+
+.recherche { flex: 1 1 15rem; }
+label { display: grid; gap: .25rem; color: #243c31; font-weight: 600; }
+input, select, button {
+    min-height: 2.75rem;
+    font: inherit;
+    padding: .4rem .7rem;
+    color: inherit;
+    background: white;
+    border: 1px solid #73867a;
+    border-radius: .4rem;
+}
+input, select { width: 100%; }
+button { background: #146047; color: white; border-color: #146047; cursor: pointer; }
+button:hover { background: #104a37; }
+button.secondaire { background: transparent; color: #135c46; }
+button.secondaire:hover { background: #e7efe9; }
+:focus-visible { outline: 3px solid #ac681c; outline-offset: 3px; }
+
+.resultats {
+    list-style: none;
+    padding: 0;
+    background: white;
+    border: 1px solid #d4dfd7;
+    border-radius: .75rem;
+}
+
+.resultats li { padding: 1rem 1.25rem; overflow-wrap: anywhere; }
+.resultats li + li { border-top: 1px solid #d4dfd7; }
+.resultats p { margin: .5rem 0 0; }
+.resultats a { font-weight: 650; }
+.regle { justify-content: space-between; }
+.meta { display: block; color: #455950; }
+.aide { flex-basis: 100%; margin: 0; }
+.erreur { color: #932621; }
+audio { display: block; width: min(100%, 36rem); }
+.transcription { margin-top: 1.5rem; padding: 1.25rem; background: white; border-radius: .75rem; }
+.transcription p { margin-bottom: 0; white-space: pre-wrap; overflow-wrap: anywhere; }

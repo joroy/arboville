@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titre %}Captures radio{% endblock %}
+{% block contenu %}
+    <h1>Captures radio</h1>
+    <form class="filtres" action="{{ url_for('captures') }}" method="get" role="search">
+        <label class="recherche">Rechercher dans les transcriptions
+            <input type="search" name="q" value="{{ filtres.q }}" placeholder="Ex. branche cassée">
+        </label>
+        <label>Source
+            <select name="source">
+                <option value="">Toutes les sources</option>
+                {% for entree in sources %}
+                    <option value="{{ entree.source }}"{% if entree.source == filtres.source %} selected{% endif %}>{{ entree.source }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>Du <input type="date" name="du" value="{{ filtres.du }}"></label>
+        <label>Au <input type="date" name="au" value="{{ filtres.au }}"></label>
+        <button type="submit">Rechercher</button>
+    </form>
+    {% if erreur %}
+        <p class="erreur" role="alert">{{ erreur }}</p>
+    {% else %}
+        <ul class="resultats" aria-label="Captures trouvées">
+            {% for capture in captures %}
+                <li>
+                    <a href="{{ url_for('capture', identifiant=capture.id) }}">{{ capture.nom }}</a>
+                    <span class="meta">{{ capture.source }} · <time datetime="{{ capture.capture_utc }}">{{ capture.capture_utc|heure_montreal }}</time></span>
+                    <p>{{ capture.texte|truncate(260) if capture.texte else "Aucune parole transcrite." }}</p>
+                </li>
+            {% else %}
+                <li>Aucune capture à afficher.</li>
+            {% endfor %}
+        </ul>
+        {% if page > 1 or suite %}
+            <nav class="pagination" aria-label="Pagination">
+                {% if page > 1 %}<a href="{{ url_for('captures', page=page-1, **filtres) }}">Page précédente</a>{% endif %}
+                <span>Page {{ page }}</span>
+                {% if suite %}<a href="{{ url_for('captures', page=page+1, **filtres) }}">Page suivante</a>{% endif %}
+            </nav>
+        {% endif %}
+    {% endif %}
+{% endblock %}

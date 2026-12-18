@@ -1,0 +1,43 @@
+set shell := ["bash", "-uc"]
+
+python := "venv/bin/python"
+tsradar := "venv/bin/tsradar"
+
+default:
+    @just --list
+
+[private]
+venv:
+    "{{python}}" -m pip --version >/dev/null 2>&1 || python3 -m venv venv
+
+# Installe TSRadar, pytest et Ruff dans l’environnement local.
+deps: venv
+    "{{python}}" -m pip install -e '.[test]'
+
+# Ajoute le moteur de transcription locale.
+deps-audio: venv
+    "{{python}}" -m pip install -e '.[audio,test]'
+
+# Initialise la base locale.
+init:
+    "{{tsradar}}" init
+
+# Importe un enregistrement terminé. Voir just importer --help.
+[positional-arguments]
+importer *options:
+    "{{tsradar}}" importer "$@"
+
+# Lance l’aperçu web local.
+[positional-arguments]
+site port="5001":
+    "{{tsradar}}" site --port "$1"
+
+# Vérifie le code Python et les tests avec Ruff.
+[positional-arguments]
+lint *options:
+    "{{python}}" -m ruff check "$@"
+
+# Exécute les tests hors ligne.
+[positional-arguments]
+test *options:
+    "{{python}}" -m pytest "$@"

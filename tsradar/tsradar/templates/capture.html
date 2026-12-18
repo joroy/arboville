@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block titre %}{{ capture.nom }}{% endblock %}
+{% block contenu %}
+    <a href="{{ url_for('captures') }}">Toutes les captures</a>
+    <h1>{{ capture.nom }}</h1>
+    <p class="meta">{{ capture.source }} · <time datetime="{{ capture.capture_utc }}">{{ capture.capture_utc|heure_montreal }}</time></p>
+    <audio aria-label="Écouter la capture" controls preload="metadata" src="{{ url_for('audio', identifiant=capture.id) }}"></audio>
+    <section class="transcription">
+        <h2>Transcription</h2>
+        <p>{{ capture.texte or "Aucune parole transcrite." }}</p>
+    </section>
+{% endblock %}

@@ -1,0 +1,151 @@
+from datetime import UTC, date, datetime, time, timedelta
+from hmac import compare_digest
+from io import BytesIO
+from secrets import token_hex
+
+from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
+
+from .base import MONTREAL, ajouter_regle, connexion, rechercher
+
+
+CAPTURES_PAR_PAGE = 20
+
+
+def borne_utc(valeur, lendemain=False):
+    if not valeur:
+        return None
+    jour = date.fromisoformat(valeur) + timedelta(days=int(lendemain))
+    return datetime.combine(jour, time.min, MONTREAL).astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def creer_app(base):
+    app = Flask(__name__)
+    app.config.update(
+        SECRET_KEY=token_hex(32),
+        SESSION_COOKIE_SAMESITE="Strict",
+        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
+    )
+
+    @app.template_filter("heure_montreal")
+    def heure_montreal(capture_utc):
+        return datetime.fromisoformat(capture_utc).astimezone(MONTREAL).strftime("%Y-%m-%d %H:%M:%S %Z")
+
+    @app.context_processor
+    def jeton_formulaire():
+        def csrf_token():
+            if "csrf_token" not in session:
+                session["csrf_token"] = token_hex(32)
+            return session["csrf_token"]
+
+        return {"csrf_token": csrf_token}
+
+    @app.before_request
+    def verifier_formulaire():
+        if request.method == "POST":
+            attendu = session.get("csrf_token")
+            fourni = request.form.get("csrf_token", "")
+            if not attendu or not compare_digest(attendu.encode(), fourni.encode()):
+                abort(400, "Le formulaire a expiré. Recharge la page.")
+
+    @app.after_request
+    def cache_local(reponse):
+        reponse.headers["Cache-Control"] = "no-store"
+        return reponse
+
+    @app.get("/")
+    def accueil():
+        return redirect(url_for("captures"))
+
+    @app.get("/captures")
+    def captures():
+        filtres = {
+            champ: request.args.get(champ, "").strip()
+            for champ in ("q", "source", "du", "au")
+        }
+        page = request.args.get("page", 1, type=int)
+        if not 1 <= page <= 2**31:
+            abort(400, "Numéro de page invalide.")
+        erreur = None
+        lignes = []
+        with connexion(base) as db:
+            sources = db.execute("SELECT DISTINCT source FROM captures ORDER BY source").fetchall()
+            try:
+                debut = borne_utc(filtres["du"])
+                fin = borne_utc(filtres["au"], lendemain=True)
+                if debut and fin and debut >= fin:
+                    raise ValueError
+            except (OverflowError, ValueError):
+                erreur = "Choisis une plage de dates valide."
+            else:
+                lignes = rechercher(
+                    db, filtres["q"], filtres["source"], debut, fin,
+                    CAPTURES_PAR_PAGE + 1, (page - 1) * CAPTURES_PAR_PAGE,
+                )
+        return render_template(
+            "captures.html", captures=lignes[:CAPTURES_PAR_PAGE], sources=sources,
+            filtres=filtres, page=page, suite=len(lignes) > CAPTURES_PAR_PAGE, erreur=erreur,
+        ), 400 if erreur else 200
+
+    @app.get("/captures/<int(min=1, max=9223372036854775807):identifiant>")
+    def capture(identifiant):
+        with connexion(base) as db:
+            ligne = db.execute("SELECT * FROM captures WHERE id = ?", (identifiant,)).fetchone()
+        if ligne is None:
+            abort(404)
+        return render_template("capture.html", capture=ligne)
+
+    @app.get("/captures/<int(min=1, max=9223372036854775807):identifiant>/audio")
+    def audio(identifiant):
+        with connexion(base) as db:
+            capture_audio = db.execute(
+                """
+                SELECT contenu, type_audio FROM captures JOIN fichiers_audio USING (sha256)
+                WHERE captures.id = ?
+                """,
+                (identifiant,),
+            ).fetchone()
+        if capture_audio is None:
+            abort(404)
+        return send_file(BytesIO(capture_audio["contenu"]), mimetype=capture_audio["type_audio"])
+
+    @app.route("/regles", methods=["GET", "POST"])
+    def regles():
+        erreur = None
+        with connexion(base) as db:
+            if request.method == "POST":
+                try:
+                    ajouter_regle(db, *(request.form.get(cle, "") for cle in ("expression", "debut", "fin")))
+                except ValueError as exception:
+                    erreur = str(exception)
+                else:
+                    return redirect(url_for("regles"), code=303)
+            lignes = db.execute("SELECT * FROM regles ORDER BY expression, debut, fin").fetchall()
+        return render_template("regles.html", regles=lignes, erreur=erreur), 400 if erreur else 200
+
+    @app.post("/regles/<int(min=1, max=9223372036854775807):identifiant>")
+    def regle(identifiant):
+        active = request.form.get("active")
+        if active not in {"0", "1"}:
+            abort(400, "État de surveillance invalide.")
+        with connexion(base) as db, db:
+            resultat = db.execute("UPDATE regles SET active = ? WHERE id = ?", (active, identifiant))
+            if resultat.rowcount == 0:
+                abort(404)
+        return redirect(url_for("regles"), code=303)
+
+    @app.get("/notifications")
+    def notifications():
+        with connexion(base) as db:
+            lignes = db.execute(
+                """
+                SELECT captures.id AS capture_id, capture_utc, source, expression
+                FROM notifications
+                JOIN captures ON captures.id = notifications.capture_id
+                JOIN regles ON regles.id = notifications.regle_id
+                ORDER BY capture_utc DESC, notifications.id DESC
+                LIMIT 50
+                """
+            ).fetchall()
+        return render_template("notifications.html", notifications=lignes)
+
+    return app
