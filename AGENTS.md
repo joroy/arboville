@@ -17,5 +17,8 @@ Ces consignes s’appliquent à l’ensemble du dépôt.
   doublon. Distingue une relance d’une action qui crée volontairement un
   nouveau résultat.
 
+## Conventions de programmation
+- Préconise une approche Restful pour les routes/urls de l'application
+
 ## Tests
 - Les tests doivent être écrit avec pytest, utiliser paramétrisations avec pytest.mark.parametrize si possible
