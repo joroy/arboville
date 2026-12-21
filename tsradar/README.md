@@ -140,6 +140,8 @@ Dans **Surveillance**, ajoute un mot clé ou une expression. Une expression comm
 
 Dans **Notifications**, les 50 dernières correspondances donnent accès aux captures. À l’import, une règle active produit une seule notification si l’heure de début de la capture est dans sa plage et si la transcription contient l’expression. La relance d’un import conserve les notifications déjà enregistrées.
 
+Le bouton **Flux RSS** ouvre le flux des 50 notifications les plus récemment créées. Ajoute son adresse à un lecteur RSS qui peut joindre l’aperçu. Avec l’adresse par défaut, utilise `http://127.0.0.1:5001/notifications/rss` dans un lecteur sur la même machine. Chaque entrée indique la règle, la source et l’heure de la capture et donne accès à sa fiche.
+
 | Méthode et route | Résultat |
 |---|---|
 | `GET /captures` | Recherche et filtres |
@@ -148,6 +150,7 @@ Dans **Notifications**, les 50 dernières correspondances donnent accès aux cap
 | `GET /regles` · `POST /regles` | Consultation et ajout des règles |
 | `POST /regles/<id>` | Activation ou désactivation d’une règle |
 | `GET /notifications` | Journal des notifications |
+| `GET /notifications/rss` | Flux RSS 2.0 des notifications |
 
 ### Tests
 

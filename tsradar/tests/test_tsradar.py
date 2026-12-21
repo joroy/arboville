@@ -7,6 +7,7 @@ import sys
 from threading import Barrier
 from types import SimpleNamespace
 import wave
+from xml.etree import ElementTree as XML
 
 import pytest
 
@@ -188,3 +189,50 @@ def test_regles_et_notifications_web(jeu):
     assert 'href="/captures/1"' in journal
     with connexion(base) as db:
         assert db.execute("SELECT count(*) FROM regles").fetchone()[0] == 1
+
+
+def test_flux_rss_vide_et_decouverte(jeu):
+    base, _, _ = jeu
+    client = creer_app(base).test_client()
+    journal = client.get("/notifications").get_data(as_text=True)
+    assert 'rel="alternate" type="application/rss+xml"' in journal
+    assert 'href="/notifications/rss"' in journal
+    assert "Flux RSS" in journal
+    flux = client.get("/notifications/rss")
+    assert flux.status_code == 200
+    assert flux.mimetype == "application/rss+xml"
+    racine = XML.fromstring(flux.data)
+    assert racine.tag == "rss" and racine.get("version") == "2.0"
+    canal = racine.find("channel")
+    assert canal.findtext("link") == "http://localhost/notifications"
+    assert canal.find("{http://www.w3.org/2005/Atom}link").get("href") == "http://localhost/notifications/rss"
+    assert canal.findall("item") == []
+
+
+def test_flux_rss_identifie_chaque_notification_et_signale_les_imports(jeu):
+    base, audio, texte = jeu
+    with connexion(base) as db:
+        ajouter_regle(db, "branche & cassée", "00:00", "00:00")
+        ajouter_regle(db, "chêne", "00:00", "00:00")
+    origine = "http://127.0.0.1:5001"
+    client = creer_app(base).test_client()
+    source = "Élagage & <Nord>\x01"
+    date = "2026-07-01T12:00:00Z"
+    captures.importer_capture(base, audio, source, date, transcription=texte)
+    captures.importer_capture(base, audio, source, date, transcription=texte)
+    premier_flux = client.get("/notifications/rss", base_url=origine)
+    entrees = XML.fromstring(premier_flux.data).findall("channel/item")
+    assert {item.findtext("title") for item in entrees} == {"branche & cassée", "chêne"}
+    assert {item.findtext("link") for item in entrees} == {f"{origine}/captures/1"}
+    identifiants = [item.findtext("guid") for item in entrees]
+    assert identifiants == [
+        f"{origine}/notifications#notification-2",
+        f"{origine}/notifications#notification-1",
+    ]
+    assert "Élagage &amp; &lt;Nord&gt; · Capture du 2026-07-01 08:00:00 EDT" == entrees[0].findtext("description")
+
+    captures.importer_capture(base, audio, "Parcs", "2026-06-30T12:00:00Z", transcription=texte)
+    nouveau_flux = client.get("/notifications/rss", base_url=origine)
+    entrees = XML.fromstring(nouveau_flux.data).findall("channel/item")
+    assert [item.findtext("link") for item in entrees[:2]] == [f"{origine}/captures/2"] * 2
+    assert [item.findtext("guid") for item in entrees[2:]] == identifiants

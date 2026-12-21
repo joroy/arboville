@@ -1,15 +1,24 @@
 {% extends "base.html" %}
 {% block titre %}Notifications{% endblock %}
 {% block contenu %}
-    <h1>Notifications</h1>
+    <div class="haut-page">
+        <h1>Notifications</h1>
+        <a class="bouton bouton-rss" href="{{ url_for('notifications_rss') }}" type="application/rss+xml">
+            <span class="icone-rss" aria-hidden="true"></span>
+            Flux RSS
+        </a>
+    </div>
     <ul class="resultats" aria-label="Dernières notifications">
         {% for notification in notifications %}
-            <li>
-                <a href="{{ url_for('capture', identifiant=notification.capture_id) }}">{{ notification.expression }}</a>
-                <span class="meta">{{ notification.source }} · <time datetime="{{ notification.capture_utc }}">{{ notification.capture_utc|heure_montreal }}</time></span>
+            <li id="notification-{{ notification.id }}" class="ligne-resultat">
+                <div>
+                    <a href="{{ url_for('capture', identifiant=notification.capture_id) }}">{{ notification.expression }}</a>
+                    <span class="meta">{{ notification.source }}</span>
+                </div>
+                <time datetime="{{ notification.capture_utc }}">{{ notification.capture_utc|heure_montreal }}</time>
             </li>
         {% else %}
-            <li>Aucune notification.</li>
+            <li class="vide">Aucune notification.</li>
         {% endfor %}
     </ul>
 {% endblock %}

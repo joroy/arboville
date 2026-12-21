@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block titre %}Surveillance{% endblock %}
 {% block contenu %}
-    <h1>Surveillance</h1>
-    <form class="filtres" action="{{ url_for('regles') }}" method="post">
+    <div class="haut-page"><h1>Surveillance</h1></div>
+    <form class="filtres filtres-regles" action="{{ url_for('regles') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="recherche">Mot clé ou expression
             <input name="expression" value="{{ request.form.get('expression', '') }}" required>
@@ -18,7 +18,7 @@
             <li class="regle">
                 <div>
                     <strong>{{ regle.expression }}</strong>
-                    <span class="meta">{{ "Toute la journée" if regle.debut == regle.fin else regle.debut ~ " à " ~ regle.fin }} · {{ "Active" if regle.active else "Inactive" }}</span>
+                    <span class="meta">{{ "Toute la journée" if regle.debut == regle.fin else regle.debut ~ " à " ~ regle.fin }} · <span class="etat{% if regle.active %} actif{% endif %}">{{ "Active" if regle.active else "Inactive" }}</span></span>
                 </div>
                 <form action="{{ url_for('regle', identifiant=regle.id) }}" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -27,7 +27,7 @@
                 </form>
             </li>
         {% else %}
-            <li>Aucune règle de surveillance.</li>
+            <li class="vide">Aucune règle de surveillance.</li>
         {% endfor %}
     </ul>
 {% endblock %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block titre %}Captures radio{% endblock %}
 {% block contenu %}
-    <h1>Captures radio</h1>
+    <div class="haut-page"><h1>Captures radio</h1></div>
     <form class="filtres" action="{{ url_for('captures') }}" method="get" role="search">
         <label class="recherche">Rechercher dans les transcriptions
             <input type="search" name="q" value="{{ filtres.q }}" placeholder="Ex. branche cassée">
@@ -24,12 +24,17 @@
         <ul class="resultats" aria-label="Captures trouvées">
             {% for capture in captures %}
                 <li>
-                    <a href="{{ url_for('capture', identifiant=capture.id) }}">{{ capture.nom }}</a>
-                    <span class="meta">{{ capture.source }} · <time datetime="{{ capture.capture_utc }}">{{ capture.capture_utc|heure_montreal }}</time></span>
+                    <div class="ligne-resultat">
+                        <div>
+                            <a href="{{ url_for('capture', identifiant=capture.id) }}">{{ capture.nom }}</a>
+                            <span class="meta">{{ capture.source }}</span>
+                        </div>
+                        <time datetime="{{ capture.capture_utc }}">{{ capture.capture_utc|heure_montreal }}</time>
+                    </div>
                     <p>{{ capture.texte|truncate(260) if capture.texte else "Aucune parole transcrite." }}</p>
                 </li>
             {% else %}
-                <li>Aucune capture à afficher.</li>
+                <li class="vide">Aucune capture à afficher.</li>
             {% endfor %}
         </ul>
         {% if page > 1 or suite %}

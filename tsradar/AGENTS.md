@@ -23,7 +23,8 @@ Ces consignes s’appliquent aux changements dans `tsradar/`.
 - `diffusion.py` livre les notifications par webhook et vérifie les identifiants
   Broadcastify Calls. Le flux audio vers Broadcastify est géré par SDRTrunk.
 - `tsradar/web.py` expose les routes Flask. Les textes affichés reprennent
-  le vocabulaire du `README.md`.
+  le vocabulaire du `README.md`. Le flux RSS reprend les notifications
+  enregistrées et identifie chaque correspondance par son identifiant propre.
 
 ## Conventions de modification
 

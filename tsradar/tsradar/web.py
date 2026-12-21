@@ -1,9 +1,12 @@
 from datetime import UTC, date, datetime, time, timedelta
 from hmac import compare_digest
+from html import escape
 from io import BytesIO
+import re
 from secrets import token_hex
+from xml.etree import ElementTree as XML
 
-from flask import Flask, abort, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, Response, abort, redirect, render_template, request, send_file, session, url_for
 
 from .base import MONTREAL, ajouter_regle, connexion, rechercher
 
@@ -16,6 +19,10 @@ def borne_utc(valeur, lendemain=False):
         return None
     jour = date.fromisoformat(valeur) + timedelta(days=int(lendemain))
     return datetime.combine(jour, time.min, MONTREAL).astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def texte_xml(valeur):
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", valeur)
 
 
 def creer_app(base):
@@ -133,19 +140,48 @@ def creer_app(base):
                 abort(404)
         return redirect(url_for("regles"), code=303)
 
-    @app.get("/notifications")
-    def notifications():
+    def lire_notifications(*, par_import=False):
+        ordre = "notifications.id DESC" if par_import else "capture_utc DESC, notifications.id DESC"
         with connexion(base) as db:
-            lignes = db.execute(
-                """
-                SELECT captures.id AS capture_id, capture_utc, source, expression
+            return db.execute(
+                f"""
+                SELECT notifications.id, captures.id AS capture_id, capture_utc, source, expression
                 FROM notifications
                 JOIN captures ON captures.id = notifications.capture_id
                 JOIN regles ON regles.id = notifications.regle_id
-                ORDER BY capture_utc DESC, notifications.id DESC
+                ORDER BY {ordre}
                 LIMIT 50
                 """
             ).fetchall()
-        return render_template("notifications.html", notifications=lignes)
+
+    @app.get("/notifications")
+    def notifications():
+        return render_template("notifications.html", notifications=lire_notifications())
+
+    @app.get("/notifications/rss")
+    def notifications_rss():
+        flux = XML.Element("rss", {"version": "2.0", "xmlns:atom": "http://www.w3.org/2005/Atom"})
+        canal = XML.SubElement(flux, "channel")
+        journal = url_for("notifications", _external=True)
+        XML.SubElement(canal, "title").text = "Notifications · TSRadar"
+        XML.SubElement(canal, "link").text = journal
+        XML.SubElement(canal, "description").text = "Correspondances des règles de surveillance de TSRadar."
+        XML.SubElement(canal, "language").text = "fr-ca"
+        XML.SubElement(canal, "atom:link", {
+            "href": url_for("notifications_rss", _external=True),
+            "rel": "self",
+            "type": "application/rss+xml",
+        })
+        for notification in lire_notifications(par_import=True):
+            entree = XML.SubElement(canal, "item")
+            XML.SubElement(entree, "title").text = texte_xml(notification["expression"])
+            XML.SubElement(entree, "link").text = url_for(
+                "capture", identifiant=notification["capture_id"], _external=True,
+            )
+            XML.SubElement(entree, "guid", isPermaLink="false").text = f"{journal}#notification-{notification['id']}"
+            source = texte_xml(notification["source"])
+            heure = heure_montreal(notification["capture_utc"])
+            XML.SubElement(entree, "description").text = escape(f"{source} · Capture du {heure}")
+        return Response(XML.tostring(flux, encoding="utf-8", xml_declaration=True), mimetype="application/rss+xml")
 
     return app

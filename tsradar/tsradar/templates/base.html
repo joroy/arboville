@@ -5,11 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{% block titre %}{% endblock %} · TSRadar</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='tsradar.css') }}">
+    <link rel="alternate" type="application/rss+xml" title="Notifications · TSRadar" href="{{ url_for('notifications_rss') }}">
 </head>
 <body>
     <header>
         <div class="cadre entete">
-            <a class="marque" href="{{ url_for('captures') }}">TSRadar</a>
+            <a class="marque" href="{{ url_for('captures') }}">
+                <span class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+                TSRadar
+            </a>
             <nav aria-label="Navigation principale">
                 {% for route, libelle in [('captures', 'Captures'), ('regles', 'Surveillance'), ('notifications', 'Notifications')] %}
                     <a href="{{ url_for(route) }}"{% if request.endpoint == route or (route == 'captures' and request.endpoint == 'capture') %} aria-current="page"{% endif %}>{{ libelle }}</a>
