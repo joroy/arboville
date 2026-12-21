@@ -103,6 +103,7 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   les coordonnées GPS hors de l’URL. Les préférences et la page « À propos » se trouvent dans le menu de l’en-tête.
 - Sur les cartes Leaflet, conserve le cadrage lors de l’agrandissement
   et masque ensemble les arbres, leurs annotations et leurs traits.
+  Applique le fond choisi dans les préférences avec l’attribution de la source.
   Prends en charge le zoom à la molette et par pincement sur les cartes.
   Garde les étiquettes déjà placées dans le cadre et rétablis leur affichage
   au retour dans la page.

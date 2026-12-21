@@ -79,9 +79,10 @@
         <div data-panneau-carte{% if not points_carte %} hidden{% endif %}>
             {{ afficher_arbres('carte-terrain') }}
             <div class="ia-carte-vue">
-                <div class="ia-terrain-carte" id="carte-terrain" data-points-terrain='{{ points_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"></div>
+                <div class="ia-terrain-carte" id="carte-terrain" data-points-terrain='{{ points_carte | tojson }}'
+                     data-fond-carte='{{ fond_carte | tojson }}' role="region" aria-label="Carte OpenStreetMap des résultats"></div>
                 {{ boutons_carte('carte-terrain') }}
-                <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
+                <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond de carte indisponible.</p>
             </div>
         </div>
         {% include 'infoarbo/camionnage.html' %}

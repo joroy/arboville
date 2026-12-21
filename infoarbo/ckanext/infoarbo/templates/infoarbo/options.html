@@ -37,6 +37,12 @@
             <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
             {% endfor %}
         </select>
+        <label for="options-fond-carte">Fond de carte</label>
+        <select id="options-fond-carte" name="fond_carte">
+            {% for code, fond in fonds_carte.items() %}
+            <option value="{{ code }}"{% if code == options.fond_carte %} selected{% endif %}>{{ fond.nom }}</option>
+            {% endfor %}
+        </select>
         <input type="hidden" name="afficher_cours" value="0">
         <label><input type="checkbox" name="afficher_cours" value="1"{% if options.afficher_cours %} checked{% endif %}> Afficher les cours de service</label>
         <button class="ia-bouton" type="submit">Enregistrer</button>

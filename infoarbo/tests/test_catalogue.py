@@ -9,7 +9,7 @@ from flask import Flask
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 import pytest
 
-from ckanext.infoarbo import cli, local
+from ckanext.infoarbo import cli, local, preferences, terrain
 from ckanext.infoarbo.local import creer_app
 from ckanext.infoarbo.apercu import LIGNES_APERCU
 from ckanext.infoarbo.views import creer_routes
@@ -167,6 +167,21 @@ def test_ancienne_route_options_redirige_vers_les_preferences(portail, methode):
     reponse = client.open("/infoarbo/options?enregistrees=1", method=methode)
     assert reponse.status_code == 308
     assert reponse.location == "/infoarbo/preferences?enregistrees=1"
+
+
+@pytest.mark.parametrize("valeurs", ({}, {"fond_carte": "inconnu"}, {"fond_carte": ["osm-gris"]}))
+def test_prefere_le_fond_standard_si_le_cookie_ne_contient_pas_un_choix_valide(portail, valeurs):
+    client, *_ = portail
+    client.set_cookie(preferences.COOKIE, json.dumps({"depart": terrain.DEPART, "periode": 15,
+                                                       "arrondissement": "", **valeurs}))
+    page = client.get("/infoarbo/preferences").text
+    assert 'value="osm" selected>OpenStreetMap standard' in page
+    assert 'id="options-periode" name="periode" value="15"' in page
+
+    reponse = client.post("/infoarbo/preferences", data={"depart": terrain.DEPART, "periode": "15",
+                                                         "fond_carte": "inconnu"})
+    assert reponse.status_code == 200
+    assert "Choisis un fond de carte dans la liste." in reponse.text
 
 
 @pytest.mark.parametrize("acronyme", ["CDNNDG", "PMR"])

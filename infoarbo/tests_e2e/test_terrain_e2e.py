@@ -127,12 +127,9 @@ def simuler_services_osm(page, monkeypatch):
     monkeypatch.setenv("INFOARBO_OSRM_URL", "https://osrm.example")
     monkeypatch.setattr(terrain, "lire_json", lambda url: {"code": "Ok", "routes": [{"distance": 12500}]})
     tuile = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/kgAAAAASUVORK5CYII=")
-    page.context.route("https://tile.openstreetmap.org/**", lambda route: route.fulfill(
-        content_type="image/png", body=tuile,
-    ))
-    page.context.route("https://ws.mapserver.transports.gouv.qc.ca/swtq?*", lambda route: route.fulfill(
-        content_type="image/png", body=tuile,
-    ))
+    for motif in ("https://tile.openstreetmap.org/**", "https://tile.opentopomap.org/**",
+                  "https://ws.mapserver.transports.gouv.qc.ca/swtq?*"):
+        page.context.route(motif, lambda route: route.fulfill(content_type="image/png", body=tuile))
 
 
 @pytest.mark.parametrize("largeur", (390, 1280), ids=("mobile", "ordinateur"))
@@ -798,6 +795,34 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
         filtre.uncheck()
         expect(repere).to_have_count(0)
         expect(carte).to_be_visible()
+
+
+@pytest.mark.parametrize(("chemin", "identifiant"), (
+    ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise", "carte-terrain"),
+    ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise&camionnage=1", "carte-terrain"),
+    ("/infoarbo/cartes", "carte-osm-arbres"),
+), ids=("terrain", "transit", "arbres"))
+@pytest.mark.parametrize(("choix", "hote"), (
+    ("osm-gris", "tile.openstreetmap.org"),
+    ("opentopomap", "tile.opentopomap.org"),
+))
+def test_fond_de_carte_choisi_dans_les_preferences(page, chemin, identifiant, choix, hote):
+    page.goto("/infoarbo/preferences")
+    fond = page.get_by_label("Fond de carte", exact=True)
+    expect(fond).to_have_value("osm")
+    fond.select_option(choix)
+    page.get_by_role("button", name="Enregistrer").click()
+    expect(page.get_by_role("status")).to_have_text("Préférences enregistrées.")
+    expect(fond).to_have_value(choix)
+
+    page.goto(chemin)
+    carte = page.locator(f"#{identifiant}")
+    expect(carte.locator(f'img.leaflet-tile-loaded[src^="https://{hote}/"]').first).to_be_visible()
+    expect(carte.get_by_role("link", name="Contributeurs d’OpenStreetMap")).to_be_visible()
+    if choix == "osm-gris":
+        expect(carte.locator(".ia-fond-carte-gris")).to_have_css("filter", "grayscale(1)")
+    else:
+        expect(carte.get_by_role("link", name="OpenTopoMap", exact=True)).to_be_visible()
 
 
 def angle_fond(fond):

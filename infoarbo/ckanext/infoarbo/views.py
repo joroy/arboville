@@ -118,6 +118,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         return page("infoarbo/cartes.html", cadre=cadre, lien=lien, titre="Cartes des arbres publics",
                      canopee_disponible="carte-canopee.json" in ressources, options=options,
                      recherche_disponible=index is not None, cours=charger_cours(chemins, index),
+                     fond_carte=preferences.FONDS_CARTE[options["fond_carte"]],
                      arrondissement_prefere=noms.get(options["arrondissement"], ""))
 
     def index_terrain(chemins):
@@ -152,8 +153,9 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
             arbres_proches = (request.form.get("arbres_proches", type=int) if "arbres_proches" in request.form
                              else options["arbres_proches"])
             choix_cours = request.form.getlist("afficher_cours")
+            fond_carte = request.form.get("fond_carte", options["fond_carte"])
             options = {"depart": depart, "cour": cour, "periode": periode, "arrondissement": arrondissement,
-                       "arbres_proches": arbres_proches,
+                       "arbres_proches": arbres_proches, "fond_carte": fond_carte,
                        "afficher_cours": "1" in choix_cours if choix_cours else options["afficher_cours"]}
             adresse = (terrain.resoudre_adresse_depart(index, depart)
                        if not cour and depart != terrain.DEPART and 0 < len(depart) <= 150 else None)
@@ -167,6 +169,8 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                 erreur = f"Choisis un nombre d’arbres entre 1 et {preferences.ARBRES_PROCHES_MAX}."
             elif arrondissement and arrondissement not in noms:
                 erreur = "Choisis un arrondissement dans la liste."
+            elif fond_carte not in preferences.FONDS_CARTE:
+                erreur = "Choisis un fond de carte dans la liste."
             else:
                 if adresse:
                     options["depart"] = adresse[0]
@@ -176,7 +180,8 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                 return reponse
         return page("infoarbo/options.html", cadre=cadre, lien=lien, titre="Préférences", options=options,
                      erreur=erreur, enregistrees=request.args.get("enregistrees") == "1",
-                     arrondissements=noms, cours=cours, periode_max=preferences.PERIODE_MAX,
+                     arrondissements=noms, cours=cours, fonds_carte=preferences.FONDS_CARTE,
+                     periode_max=preferences.PERIODE_MAX,
                      arbres_proches_max=preferences.ARBRES_PROCHES_MAX)
 
     @routes.get("/cartes/reperes")
@@ -343,6 +348,7 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
                      recherche=recherche, disponible=disponible, vue=vue, liens=liens, periode=options["periode"],
                      camionnage_actif=camionnage_actif, position_destination=point,
                      points_carte=points_carte, cours=cours, afficher_cours=options["afficher_cours"],
+                     fond_carte=preferences.FONDS_CARTE[options["fond_carte"]],
                      reperes_troncon=terrain.reperes_troncon(arbre) if arbre else (),
                      travaux=travaux, depart=depart, cour=cour, distance=distance, trajet_en_cours=fragment == "resultats",
                      rayon_entraves=terrain.RAYON_ENTRAVES)

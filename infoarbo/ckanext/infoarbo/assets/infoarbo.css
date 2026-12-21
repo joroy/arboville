@@ -693,6 +693,10 @@
     isolation: isolate;
 }
 
+.ia-fond-carte-gris {
+    filter: grayscale(1);
+}
+
 .ia-osm-points {
     position: absolute;
     z-index: 450;

@@ -2,8 +2,7 @@ import { annoterCoursLeaflet } from "./cours-carte.mjs";
 
 export const normaliser = (texte) => texte.toLocaleLowerCase("fr-CA").normalize("NFD")
     .replace(/\p{M}/gu, "").replace(/[’‘]/g, "'").replace(/[‐‑–—]/g, "-");
-const tuilesOSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const attribution = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
+const attributionOSM = '© <a href="https://www.openstreetmap.org/copyright">Contributeurs d’OpenStreetMap</a>';
 export const ZOOM_MAX = 22;
 export const ROTATION_LEAFLET = { rotate: true, dragRotate: false, preventPageGestures: false };
 
@@ -47,9 +46,11 @@ export function activerRotationCarte(panneau, orienter) {
 }
 
 export function ajouterFondOpenStreetMap(carte, indicationTuiles) {
-    const fond = window.L.tileLayer(tuilesOSM, {
-        attribution, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
-        maxNativeZoom: 19, maxZoom: ZOOM_MAX,
+    const { url, zoom_natif: zoomNatif, classe = "", credit } = JSON.parse(carte.getContainer().dataset.fondCarte);
+    const fond = window.L.tileLayer(url, {
+        attribution: credit ? `${attributionOSM} · ${credit}` : attributionOSM,
+        className: classe, referrerPolicy: "strict-origin-when-cross-origin", keepBuffer: 1, updateWhenIdle: true,
+        maxNativeZoom: zoomNatif, maxZoom: ZOOM_MAX,
     });
     let tuilesRecues = false;
     fond.on("tileload", () => {

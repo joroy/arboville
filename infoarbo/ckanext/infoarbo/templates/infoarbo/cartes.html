@@ -66,9 +66,10 @@
             <p class="ia-carte-statut" data-erreur-filtres role="status" hidden></p>
             <div class="ia-carte-panneau">
                 <div class="ia-carte-vue">
-                    <div class="ia-carte-osm" id="carte-osm-arbres" data-carte-osm role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
+                    <div class="ia-carte-osm" id="carte-osm-arbres" data-carte-osm data-fond-carte='{{ fond_carte | tojson }}'
+                         role="region" aria-label="OpenStreetMap et localisation des arbres publics"></div>
                     {{ boutons_carte('carte-osm-arbres', cadrer_resultats=true) }}
-                    <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond OpenStreetMap indisponible.</p>
+                    <p class="ia-carte-tuiles" data-statut-tuiles role="status" hidden>Fond de carte indisponible.</p>
                 </div>
                 <div class="ia-carte-tableau">
                     <h3>Rues les plus représentées</h3>
