@@ -10,8 +10,9 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
   sélection des captures et de calcul des indicateurs.
 - `justfile` regroupe les commandes de capture, d’ingestion et de tracé.
 - `ckanext/infoarbo/cli.py` expose les commandes `infoarbo snapshot`,
-  `infoarbo publier` et `infoarbo site`. Leurs recettes `just` transmettent
-  les chemins et paramètres. `operations.py` gère la capture et la publication.
+  `infoarbo sync`, `infoarbo publier` et `infoarbo site`. Leurs recettes
+  `just` transmettent les chemins et paramètres. `operations.py` gère la
+  capture, la synchronisation et la publication.
 - `deps.sh` regroupe l’installation des dépendances pour `just deps`,
   `just pre-graphiques`, `just pre-tests` et `just pre-tests-e2e`.
 - `ingest.sql` importe les captures. `schema.sql` définit les tables et
@@ -56,6 +57,11 @@ Ces consignes s’appliquent aux changements dans `infoarbo/`.
 - Une relance de `just snapshot` avec le même horodatage explicite doit
   renvoyer la même archive après validation. Sans horodatage explicite,
   chaque invocation représente une nouvelle observation.
+- Enregistre le suivi des synchronisations réussies dans `data/.mises-a-jour/`.
+  Une nouvelle vérification d’un contenu identique actualise sa date sans
+  ajouter de version. Pour le relevé mensuel, consigne la version après
+  la publication réussie. Distingue la variation du nombre de lignes des
+  ajouts et suppressions d’arbres.
 - Compte un arbre recensé par ligne du relevé arboricole. `EMP_NO` et la
   paire `(ARROND, EMP_NO)` comportent des doublons dans le CSV local.
 - Pour le joyplot, utilise les classes de DHP de 5 cm de DuckDB et garde
@@ -156,10 +162,11 @@ Exécute les commandes suivantes depuis `infoarbo/`.
   arrondissement dans `result/siglenom/`, avec un suffixe pour chaque
   acronyme municipal. Après une modification de
   l’export, vérifie la liste complète, le tri des blocs, et le PDF d’une
-  page A4 paysage composé uniquement de l’onglet `siglenomprint`.
-- `just siglenom-cdn` prépare les deux CSV et `result/SigleNom-CDNNDG.xlsx`
-  pour le parcours d’envoi de CDN–NDG.
-- `just send-siglenom adresse` joint le classeur existant à un courriel.
+  page A4 paysage composé uniquement de l’onglet `siglenomprint`. Garde
+  les noms complets dans les CSV et abrège les noms longs dans le classeur
+  et le PDF pour conserver une ligne par essence.
+- `just send-siglenom adresse` joint le classeur
+  `result/siglenom/SigleNom-CDNNDG.xlsx` produit par `just siglenom` à un courriel.
   Vérifie le comportement avec un serveur SMTP simulé pour les tests.
 - `just snapshot` crée une observation. Pour pouvoir la rejouer, fournis
   un horodatage UTC stable comme `just snapshot 20261207T120000000000000Z`.

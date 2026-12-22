@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 import subprocess
 
-from .operations import prendre_capture, publier_catalogue, synchroniser_mensuel
+from .operations import prendre_capture, publier_catalogue, synchroniser_mensuel, synchroniser_sources
 
 
 def main():
@@ -10,6 +10,9 @@ def main():
     commandes = parser.add_subparsers(dest="commande", required=True)
 
     snapshot = commandes.add_parser("snapshot", help="Archive une capture horodatée du relevé.")
+    sync = commandes.add_parser("sync", help="Synchronise les fichiers sources et enregistre leur état.")
+    sync.add_argument("fichier", nargs="?", default="", help="Nom du fichier à synchroniser.")
+    sync.add_argument("--urls", type=Path, default=Path("urls.txt"))
     mensuel = commandes.add_parser("sync-monthly", help="Actualise le relevé et republie le catalogue.")
     mensuel.add_argument("--reprise", action="store_true", help="Reprend le dernier horodatage disponible.")
     for commande in (snapshot, mensuel):
@@ -25,13 +28,15 @@ def main():
     site.add_argument("--cle", help="Clé privée du certificat TLS au format PEM.")
     for commande in (mensuel, publier, site):
         commande.add_argument("--publication", type=Path, default=Path("result/publication"))
-    for commande in (snapshot, mensuel, publier, site):
+    for commande in (snapshot, sync, mensuel, publier, site):
         commande.add_argument("--donnees", type=Path, default=Path("data"))
     args = parser.parse_args()
 
     try:
         if args.commande == "snapshot":
             print(prendre_capture(args.donnees, args.urls, args.capture_utc))
+        elif args.commande == "sync":
+            synchroniser_sources(args.donnees, args.urls, args.fichier)
         elif args.commande == "sync-monthly":
             if args.reprise and args.capture_utc:
                 mensuel.error("Choisis --reprise ou un horodatage explicite.")

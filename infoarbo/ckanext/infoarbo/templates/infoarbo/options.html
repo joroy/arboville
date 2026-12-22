@@ -9,42 +9,63 @@
     {% if erreur %}<p role="alert">{{ erreur }}</p>{% elif enregistrees %}<p role="status">Préférences enregistrées.</p>{% endif %}
     <form method="post" class="ia-options" data-suggestions="{{ lien('infoarbo.suggestions_terrain', type='adresse-officielle') }}">
         {% if h is defined and 'csrf_input' in h %}{{ h.csrf_input() }}{% endif %}
-        <label for="options-cour">Cour de service comme point de départ</label>
-        <select id="options-cour" name="cour">
-            <option value="">Utiliser l’adresse saisie</option>
-            {% for arrondissement, sites in cours | groupby('arrondissement') %}
-            <optgroup label="{{ arrondissement }}">
-                {% for site in sites %}
-                <option value="{{ site.id }}"{% if site.id == options.cour %} selected{% endif %}>{{ site.nom }} · {{ site.adresse }}</option>
+        <section class="ia-options-section">
+            <h2><label for="options-arrondissement">Arrondissement préféré</label></h2>
+            <select id="options-arrondissement" name="arrondissement">
+                <option value="">Aucun</option>
+                {% for code, nom in arrondissements | dictsort(by='value') %}
+                <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
                 {% endfor %}
-            </optgroup>
-            {% endfor %}
-        </select>
-        {% if not cours %}<p>La liste des cours de service est indisponible.</p>{% endif %}
-        <label for="options-depart">Adresse de départ en mode terrain</label>
-        <div class="ia-terrain-saisie">
-            <input type="search" id="options-depart" name="depart" value="{{ options.depart }}" maxlength="150" autocomplete="off">
-            <ul id="options-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions d’adresses de départ" hidden></ul>
-        </div>
-        <label for="options-periode">Période de mise à jour GPS (secondes)</label>
-        <input type="number" id="options-periode" name="periode" value="{{ options.periode if options.periode is not none else '' }}" min="1" max="{{ periode_max }}" required>
-        <label for="options-arbres-proches">Nombre maximal d’arbres sur la carte du mode terrain</label>
-        <input type="number" id="options-arbres-proches" name="arbres_proches" value="{{ options.arbres_proches if options.arbres_proches is not none else '' }}" min="1" max="{{ arbres_proches_max }}" required>
-        <label for="options-arrondissement">Arrondissement préféré</label>
-        <select id="options-arrondissement" name="arrondissement">
-            <option value="">Aucun</option>
-            {% for code, nom in arrondissements | dictsort %}
-            <option value="{{ code }}"{% if code == options.arrondissement %} selected{% endif %}>{{ nom }}</option>
-            {% endfor %}
-        </select>
-        <label for="options-fond-carte">Fond de carte</label>
-        <select id="options-fond-carte" name="fond_carte">
-            {% for code, fond in fonds_carte.items() %}
-            <option value="{{ code }}"{% if code == options.fond_carte %} selected{% endif %}>{{ fond.nom }}</option>
-            {% endfor %}
-        </select>
-        <input type="hidden" name="afficher_cours" value="0">
-        <label><input type="checkbox" name="afficher_cours" value="1"{% if options.afficher_cours %} checked{% endif %}> Afficher les cours de service</label>
+            </select>
+        </section>
+
+        <section class="ia-options-section" aria-labelledby="options-cartes">
+            <h2 id="options-cartes">Cartes</h2>
+            <fieldset class="ia-options-fonds">
+                <legend>Fond de carte</legend>
+                <div class="ia-options-grille">
+                    {% for code, fond in fonds_carte.items() %}
+                    <label class="ia-option-fond">
+                        <input type="radio" name="fond_carte" value="{{ code }}"{% if code == options.fond_carte %} checked{% endif %}>
+                        {{ fond.nom }}
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <input type="hidden" name="afficher_cours" value="0">
+            <label class="ia-option-case"><input type="checkbox" name="afficher_cours" value="1"{% if options.afficher_cours %} checked{% endif %}> Afficher les cours de service</label>
+        </section>
+
+        <section class="ia-options-section" aria-labelledby="options-terrain">
+            <h2 id="options-terrain">Mode terrain</h2>
+            <label for="options-cour">Cour de service comme point de départ</label>
+            <select id="options-cour" name="cour">
+                <option value="">Utiliser l’adresse saisie</option>
+                {% for arrondissement, sites in cours | groupby('arrondissement') %}
+                <optgroup label="{{ arrondissement }}">
+                    {% for site in sites %}
+                    <option value="{{ site.id }}"{% if site.id == options.cour %} selected{% endif %}>{{ site.nom }} · {{ site.adresse }}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endfor %}
+            </select>
+            {% if not cours %}<p>La liste des cours de service est indisponible.</p>{% endif %}
+            <label for="options-depart">Adresse de départ en mode terrain</label>
+            <div class="ia-terrain-saisie">
+                <input type="search" id="options-depart" name="depart" value="{{ options.depart }}" maxlength="150" autocomplete="off">
+                <ul id="options-suggestions" class="ia-terrain-suggestions" role="listbox" aria-label="Suggestions d’adresses de départ" hidden></ul>
+            </div>
+            <div class="ia-options-grille">
+                <div>
+                    <label for="options-periode">Période de mise à jour GPS (secondes)</label>
+                    <input type="number" id="options-periode" name="periode" value="{{ options.periode if options.periode is not none else '' }}" min="1" max="{{ periode_max }}" required>
+                </div>
+                <div>
+                    <label for="options-arbres-proches">Nombre maximal d’arbres sur la carte du mode terrain</label>
+                    <input type="number" id="options-arbres-proches" name="arbres_proches" value="{{ options.arbres_proches if options.arbres_proches is not none else '' }}" min="1" max="{{ arbres_proches_max }}" required>
+                </div>
+            </div>
+        </section>
         <button class="ia-bouton" type="submit">Enregistrer</button>
     </form>
 </div>

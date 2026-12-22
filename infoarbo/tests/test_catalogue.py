@@ -9,7 +9,7 @@ from flask import Flask
 from jinja2 import ChoiceLoader, DictLoader, FileSystemLoader
 import pytest
 
-from ckanext.infoarbo import cli, local, preferences, terrain
+from ckanext.infoarbo import cli, local, mises_a_jour, preferences, terrain
 from ckanext.infoarbo.local import creer_app
 from ckanext.infoarbo.apercu import LIGNES_APERCU
 from ckanext.infoarbo.views import creer_routes
@@ -120,6 +120,7 @@ def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chem
     version = "a1b2c3d4" * 5
     monkeypatch.setenv("INFOARBO_VERSION", version)
     client = creer_app(tmp_path, tmp_path, tmp_path).test_client()
+    (tmp_path / "batiments-municipaux.csv").touch()
     monkeypatch.setenv("INFOARBO_VERSION", "b" * 40)
     reponse = client.get(chemin)
     assert reponse.status_code == 200
@@ -128,7 +129,8 @@ def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chem
     assert "donnees.montreal.ca" not in entete
     pied = page.split("</main>", 1)[1]
     assert 'aria-label="Attribution des données"' in pied
-    assert 'Données : <a href="https://donnees.montreal.ca">Ville de Montréal</a> – Licence CC BY-NC-SA 4.0' in pied
+    assert '<a href="https://donnees.montreal.ca">Données ouvertes de Montréal</a> · Licence CC BY-NC-SA 4.0' in pied
+    assert "Bâtiments municipaux" not in pied
     assert f'Commit Git <code title="{version}">{version[:8]}</code>' in pied
     assert ('href="/infoarbo/catalogue.json">Catalogue en JSON</a>' in pied) == (chemin == "/infoarbo/")
 
@@ -148,6 +150,7 @@ def test_gabarit_herite_du_theme_actif():
     page = app.test_client().get("/infoarbo/").get_data(as_text=True)
     for texte in ("/theme.css", "/infoarbo/assets/infoarbo.css", "Navigation du thème",
                    'href="/infoarbo/preferences">Préférences', 'href="/infoarbo/a-propos">À propos',
+                   'href="/infoarbo/mises-a-jour">Mises à jour des données',
                    "Les arbres publics de Montréal", "Licence CC BY-NC-SA 4.0", "Pied de page du thème"):
         assert texte in page
 
@@ -159,6 +162,34 @@ def test_a_propos_presente_la_derniere_capture(portail):
     assert "<h1>À propos</h1>" in page
     assert f'href="/infoarbo/ressources/{CAPTURE}"' in page
     assert 'href="/infoarbo/#sources"' in page
+
+
+def test_page_des_mises_a_jour_sans_synchronisation(portail):
+    client, *_ = portail
+    page = client.get("/infoarbo/mises-a-jour")
+    assert page.status_code == 200
+    assert "Aucune synchronisation enregistrée" in page.text
+    assert "Relevé arboricole" in page.text
+
+
+@pytest.mark.parametrize("details", (False, True))
+def test_page_des_mises_a_jour_affiche_les_statistiques_a_la_demande(portail, details):
+    client, _, donnees, _ = portail
+    (donnees / mises_a_jour.DOSSIER).mkdir()
+    source = donnees / "camion_zones.geojson"
+    source.write_text('{"type":"FeatureCollection","features":[{}]}', encoding="utf-8")
+    mises_a_jour.enregistrer(donnees, {source.name: "premiere"})
+    source.write_text('{"type":"FeatureCollection","features":[{},{}]}', encoding="utf-8")
+    mises_a_jour.enregistrer(donnees, {source.name: "deuxieme"})
+
+    page = client.get("/infoarbo/mises-a-jour", query_string={"details": "1"} if details else None)
+    assert page.status_code == 200
+    assert "Zones de camionnage" in page.text
+    assert "Dernière synchronisation réussie" in page.text
+    assert '<time datetime=' in page.text
+    assert ("entités géographiques" in page.text) == details
+    assert ("(+1)" in page.text) == details
+    assert ("Versions observées récemment" in page.text) == details
 
 
 @pytest.mark.parametrize("methode", ("GET", "POST"))
@@ -175,7 +206,7 @@ def test_prefere_le_fond_standard_si_le_cookie_ne_contient_pas_un_choix_valide(p
     client.set_cookie(preferences.COOKIE, json.dumps({"depart": terrain.DEPART, "periode": 15,
                                                        "arrondissement": "", **valeurs}))
     page = client.get("/infoarbo/preferences").text
-    assert 'value="osm" selected>OpenStreetMap standard' in page
+    assert 'type="radio" name="fond_carte" value="osm" checked' in page
     assert 'id="options-periode" name="periode" value="15"' in page
 
     reponse = client.post("/infoarbo/preferences", data={"depart": terrain.DEPART, "periode": "15",

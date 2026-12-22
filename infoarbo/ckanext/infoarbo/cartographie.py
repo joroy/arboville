@@ -81,11 +81,11 @@ def calculer_surfaces_canopee(archive, geometries):
 
 
 def surfaces_canopee(archive, quartiers, geometries, cache):
-    from .operations import empreinte_csv
+    from .operations import empreinte_fichier
 
     if not archive.is_file():
         return [None] * len(geometries)
-    empreintes = [empreinte_csv(archive), empreinte_csv(quartiers)]
+    empreintes = [empreinte_fichier(archive), empreinte_fichier(quartiers)]
     if cache.is_file():
         try:
             memo = json.loads(cache.read_text(encoding="utf-8"))

@@ -25,18 +25,6 @@ from openpyxl.worksheet.page import PageMargins
 CHAMPS_CSV = ("Sigle", "Essence_latin", "Essence_fr")
 CHAMPS_COMPTES = (*CHAMPS_CSV, "count_star()")
 ENTETES = ("Sigle", "Nom latin", "Nom français")
-CLASSEUR_CDN = "SigleNom-CDNNDG.xlsx"
-
-
-def lire_csv(chemin, champs):
-    with chemin.open(encoding="utf-8-sig", newline="") as fichier:
-        lecteur = csv.reader(fichier)
-        if next(lecteur, None) != list(champs):
-            raise ValueError(f"Colonnes inattendues dans {chemin.name}.")
-        lignes = [tuple(ligne) for ligne in lecteur]
-    if not lignes or any(len(ligne) != len(champs) for ligne in lignes):
-        raise ValueError(f"Fichier vide ou ligne incomplète dans {chemin.name}.")
-    return lignes
 
 
 def normaliser(nom):
@@ -53,18 +41,22 @@ def cle_arrondissement(nom):
 
 
 def ecrire_bloc(feuille, premiere_colonne, essences):
-    for colonne, largeur in enumerate((12, 34, 34), start=premiere_colonne):
+    largeurs = (12, 34, 34)
+    for colonne, largeur in enumerate(largeurs, start=premiere_colonne):
         feuille.column_dimensions[get_column_letter(colonne)].width = largeur
     entete = PatternFill("solid", fgColor="25635E")
     fond_alterne = PatternFill("solid", fgColor="EFF5F4")
     police_entete = Font(bold=True, color="FFFFFFFF")
     police_sigle = Font(bold=True, size=10)
     police_nom = Font(size=10)
-    alignement = Alignment(vertical="top", wrap_text=True)
+    alignement = Alignment(vertical="center", wrap_text=False, shrink_to_fit=True)
     for ligne, valeurs in enumerate((ENTETES, *essences), start=1):
         for index, valeur in enumerate(valeurs):
             cellule = feuille.cell(ligne, premiere_colonne + index)
             if valeur:
+                valeur = " ".join(valeur.split())
+                if ligne > 1 and index > 0 and len(valeur) > largeurs[index]:
+                    valeur = valeur[:largeurs[index] - 1].rstrip() + "…"
                 cellule.value = valeur
                 cellule.data_type = "s"
             cellule.alignment = alignement
@@ -111,14 +103,6 @@ def creer_classeur(essences, avec_comptes, lignes_par_bloc):
         feuille.freeze_panes = "A2"
         feuille.sheet_view.showGridLines = False
     return classeur
-
-
-def generer_classeur(dossier, lignes_par_bloc):
-    essences = lire_csv(dossier / "siglenom-CDNNDG.csv", CHAMPS_CSV)
-    avec_comptes = lire_csv(dossier / "siglenom_with_count-CDNNDG.csv", CHAMPS_COMPTES)
-    if Counter(essences) != Counter(ligne[:3] for ligne in avec_comptes):
-        raise ValueError("Les deux CSV ne contiennent pas les mêmes essences.")
-    creer_classeur(essences, avec_comptes, lignes_par_bloc).save(dossier / CLASSEUR_CDN)
 
 
 def compter_essences(releve, referentiel):
@@ -273,9 +257,6 @@ def envoyer_classeur(chemin, destinataire, configuration):
 def main():
     parser = argparse.ArgumentParser(description="Génère les répertoires d’essences ou envoie le classeur par courriel.")
     commandes = parser.add_subparsers(dest="commande", required=True)
-    generer = commandes.add_parser("generer")
-    generer.add_argument("dossier", type=Path)
-    generer.add_argument("lignes_par_bloc", type=int)
     exporter = commandes.add_parser("exporter")
     exporter.add_argument("releve", type=Path)
     exporter.add_argument("referentiel", type=Path)
@@ -290,16 +271,14 @@ def main():
     args = parser.parse_args()
 
     try:
-        if args.commande == "generer":
-            generer_classeur(args.dossier, args.lignes_par_bloc)
-        elif args.commande == "exporter":
+        if args.commande == "exporter":
             exporter_arrondissements(args.releve, args.referentiel, args.destination, args.lignes_par_bloc)
             print(args.destination)
         elif args.commande == "installer":
             installer_exports(args.source, args.destination)
         else:
             if not args.classeur.is_file():
-                parser.exit(1, "Classeur introuvable. Lance just siglenom-cdn.\n")
+                parser.exit(1, "Classeur introuvable. Lance just siglenom.\n")
             envoyer_classeur(args.classeur, args.destinataire, os.environ)
             print(f"Courriel accepté par le serveur SMTP pour {args.destinataire}.")
     except subprocess.TimeoutExpired:

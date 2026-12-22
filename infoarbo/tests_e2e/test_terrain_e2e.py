@@ -128,6 +128,7 @@ def simuler_services_osm(page, monkeypatch):
     monkeypatch.setattr(terrain, "lire_json", lambda url: {"code": "Ok", "routes": [{"distance": 12500}]})
     tuile = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/kgAAAAASUVORK5CYII=")
     for motif in ("https://tile.openstreetmap.org/**", "https://tile.opentopomap.org/**",
+                  "https://tiles.maps.eox.at/**", "https://*.tile-cyclosm.openstreetmap.fr/**",
                   "https://ws.mapserver.transports.gouv.qc.ca/swtq?*"):
         page.context.route(motif, lambda route: route.fulfill(content_type="image/png", body=tuile))
 
@@ -797,32 +798,57 @@ def test_agrandir_et_masquer_les_arbres(page, mode, identifiant, largeur):
         expect(carte).to_be_visible()
 
 
+@pytest.mark.parametrize("largeur", (390, 1280), ids=("mobile", "ordinateur"))
+def test_alignement_des_fonds_de_carte_dans_les_preferences(page, largeur):
+    page.set_viewport_size({"width": largeur, "height": 860})
+    page.goto("/infoarbo/preferences")
+    fonds = page.get_by_role("group", name="Fond de carte", exact=True)
+    mesures = fonds.get_by_role("radio").evaluate_all("""radios => radios.map(radio => {
+        const bouton = radio.getBoundingClientRect();
+        const carte = radio.closest('label').getBoundingClientRect();
+        return {
+            largeur: bouton.width, hauteur: bouton.height,
+            retrait: bouton.left - carte.left,
+            centrage: bouton.top + bouton.height / 2 - carte.top - carte.height / 2,
+        };
+    })""")
+    assert mesures
+    for bouton in mesures:
+        assert 0 < bouton["largeur"] <= 20
+        assert bouton["hauteur"] == pytest.approx(bouton["largeur"], abs=1)
+        assert 0 < bouton["retrait"] <= 20
+        assert bouton["retrait"] == pytest.approx(mesures[0]["retrait"], abs=1)
+        assert bouton["centrage"] == pytest.approx(0, abs=1)
+
+
 @pytest.mark.parametrize(("chemin", "identifiant"), (
     ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise", "carte-terrain"),
     ("/infoarbo/terrain?q=12+rue+de+l%27%C3%89glise&camionnage=1", "carte-terrain"),
     ("/infoarbo/cartes", "carte-osm-arbres"),
 ), ids=("terrain", "transit", "arbres"))
-@pytest.mark.parametrize(("choix", "hote"), (
-    ("osm-gris", "tile.openstreetmap.org"),
-    ("opentopomap", "tile.opentopomap.org"),
+@pytest.mark.parametrize(("choix", "motif", "credit"), (
+    ("OpenStreetMap en niveaux de gris", 'src*="tile.openstreetmap.org/"', None),
+    ("OpenTopoMap (relief)", 'src*="tile.opentopomap.org/"', "OpenTopoMap"),
+    ("Satellite (Sentinel-2)", 'src*="tiles.maps.eox.at/"', "Sentinel-2 cloudless"),
+    ("CyclOSM (vélo)", 'src*=".tile-cyclosm.openstreetmap.fr/"', "CyclOSM"),
 ))
-def test_fond_de_carte_choisi_dans_les_preferences(page, chemin, identifiant, choix, hote):
+def test_fond_de_carte_choisi_dans_les_preferences(page, chemin, identifiant, choix, motif, credit):
     page.goto("/infoarbo/preferences")
-    fond = page.get_by_label("Fond de carte", exact=True)
-    expect(fond).to_have_value("osm")
-    fond.select_option(choix)
+    expect(page.get_by_role("radio", name="OpenStreetMap standard")).to_be_checked()
+    fond = page.get_by_role("radio", name=choix)
+    fond.check()
     page.get_by_role("button", name="Enregistrer").click()
     expect(page.get_by_role("status")).to_have_text("Préférences enregistrées.")
-    expect(fond).to_have_value(choix)
+    expect(fond).to_be_checked()
 
     page.goto(chemin)
     carte = page.locator(f"#{identifiant}")
-    expect(carte.locator(f'img.leaflet-tile-loaded[src^="https://{hote}/"]').first).to_be_visible()
+    expect(carte.locator(f"img.leaflet-tile-loaded[{motif}]").first).to_be_visible()
     expect(carte.get_by_role("link", name="Contributeurs d’OpenStreetMap")).to_be_visible()
-    if choix == "osm-gris":
-        expect(carte.locator(".ia-fond-carte-gris")).to_have_css("filter", "grayscale(1)")
+    if credit:
+        expect(carte.get_by_role("link", name=credit, exact=True)).to_be_visible()
     else:
-        expect(carte.get_by_role("link", name="OpenTopoMap", exact=True)).to_be_visible()
+        expect(carte.locator(".ia-fond-carte-gris")).to_have_css("filter", "grayscale(1)")
 
 
 def angle_fond(fond):

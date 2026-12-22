@@ -1,0 +1,67 @@
+{% extends "infoarbo/page.html" %}
+
+{% macro date(iso) %}<time datetime="{{ iso }}">{{ date_locale(iso) }}</time>{% endmacro %}
+
+{% macro statistiques(entree) %}
+    {% if entree.nombre is not none %}
+        {{ '{:,}'.format(entree.nombre).replace(',', ' ') }} {{ entree.unite }}
+        {% if entree.ecart is not none %} ({{ '%+d' | format(entree.ecart) if entree.ecart else '0' }}){% endif %} ·
+    {% endif %}
+    {{ '{:,}'.format(entree.octets).replace(',', ' ') }} octets
+{% endmacro %}
+
+{% block infoarbo %}
+<div class="ia-largeur ia-contenu ia-detail">
+    <h1>Mises à jour des données</h1>
+    <p>Les heures sont affichées dans le fuseau de Montréal. La date de la version observée change lorsque le contenu du fichier change.</p>
+    {% if not sources %}<p>Aucune synchronisation enregistrée. Les dates apparaîtront au fil des prochaines synchronisations.</p>{% endif %}
+    {% if sources %}
+    <p>
+        {% if details %}
+        <a href="{{ lien('infoarbo.voir_mises_a_jour') }}">Masquer les statistiques détaillées</a>
+        {% else %}
+        <a href="{{ lien('infoarbo.voir_mises_a_jour', details=1) }}">Afficher les statistiques détaillées</a>
+        {% endif %}
+    </p>
+    {% endif %}
+    <div class="ia-table" role="region" aria-label="État des sources" tabindex="0">
+        <table>
+            <thead><tr>
+                <th scope="col">Source</th>
+                <th scope="col">Dernière synchronisation réussie</th>
+                <th scope="col">Version observée</th>
+                {% if details %}<th scope="col">Contenu (écart depuis la version précédente)</th>{% endif %}
+            </tr></thead>
+            <tbody>
+                {% for nom, titre_source in titres.items() %}
+                {% set entree = sources.get(nom) %}
+                <tr>
+                    <th scope="row">{{ titre_source }}</th>
+                    {% if entree %}
+                    <td>{{ date(entree.verification) }}</td>
+                    <td>{{ date(entree.version) }}{% if entree.premiere %} · Première observation{% endif %}</td>
+                    {% if details %}<td>{{ statistiques(entree) }}</td>{% endif %}
+                    {% else %}
+                    <td colspan="{{ 3 if details else 2 }}">Synchronisation non enregistrée</td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if details and historique %}
+    <h2>Versions observées récemment</h2>
+    <p>L’écart indique la variation du total par rapport à la version précédente de la même source.</p>
+    <div class="ia-table" role="region" aria-label="Historique des versions" tabindex="0">
+        <table>
+            <thead><tr><th scope="col">Date</th><th scope="col">Source</th><th scope="col">Contenu</th></tr></thead>
+            <tbody>
+                {% for entree in historique %}
+                <tr><td>{{ date(entree.version) }}</td><th scope="row">{{ titres[entree.nom] }}</th><td>{{ statistiques(entree) }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -11,6 +11,9 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+from urllib.parse import urlsplit
+
+from . import mises_a_jour
 
 
 HORODATAGE = re.compile(r"[0-9]{8}T[0-9]{15}Z")
@@ -45,12 +48,36 @@ def horodatage_utc():
     return f"{date:%Y%m%dT%H%M%S}{nanosecondes:09d}Z"
 
 
-def empreinte_csv(chemin):
+def empreinte_fichier(chemin):
     empreinte = hashlib.sha256()
     with chemin.open("rb") as fichier:
         for bloc in iter(lambda: fichier.read(1024 * 1024), b""):
             empreinte.update(bloc)
     return empreinte.hexdigest()
+
+
+def synchroniser_sources(donnees, urls, fichier="", *, suivre=True):
+    if not urls.is_file():
+        print(f"Aucun fichier {urls} trouvé, rien à télécharger")
+        return
+
+    sources = {}
+    for url in urls.read_text(encoding="utf-8").splitlines():
+        url = url.strip()
+        if url and not url.startswith("#"):
+            nom = Path(urlsplit(url).path).name
+            if not fichier or nom == fichier:
+                sources[nom] = url
+    if not sources:
+        raise ValueError(f"Aucune source correspondante dans {urls} : {fichier}")
+
+    with ExitStack() as travail:
+        if suivre:
+            travail.enter_context(verrouiller(donnees / mises_a_jour.DOSSIER))
+        subprocess.run(["wget", "-nv", "-N", "-P", donnees, "-i", "-"],
+                       input="\n".join(sources.values()) + "\n", encoding="utf-8", check=True)
+        if suivre:
+            mises_a_jour.enregistrer(donnees, {nom: empreinte_fichier(donnees / nom) for nom in sources})
 
 
 def valider_capture(source, capture_utc, empreinte):
@@ -79,11 +106,11 @@ def prendre_capture(donnees, urls, capture_utc, *, avant_archivage=None):
             source = existantes[0]
         else:
             temporaire = Path(travail.enter_context(TemporaryDirectory(prefix=".arbres-publics.", dir=archives)))
-            lancer_just("sync", temporaire, "arbres-publics.csv", URLS=urls)
+            synchroniser_sources(temporaire, urls, "arbres-publics.csv", suivre=False)
             source = temporaire / "arbres-publics.csv"
             capture_utc = capture_utc or horodatage_utc()
 
-        empreinte = empreinte_csv(source)
+        empreinte = empreinte_fichier(source)
         archive = archives / f"arbres-publics-{capture_utc}-{empreinte}.csv"
         if existantes and source != archive:
             raise ValueError(f"Empreinte SHA-256 invalide : {source}")
@@ -126,17 +153,19 @@ def synchroniser_mensuel(donnees, urls, destination, capture_utc, *, reprendre=F
         with verrouiller(archives):
             for fichier in ("canopee-2019.zip", "liste-arrondissements.csv", "quartierreferencehabitation.geojson",
                             "adresses.csv", "batiments-municipaux.csv"):
-                lancer_just("sync", donnees, fichier, URLS=urls)
+                synchroniser_sources(donnees, urls, fichier)
             lancer_just("ingest", DATA_DIR=donnees)
 
             derniere_capture = max(archives.glob("arbres-publics-*.csv"))
             releve = donnees / "arbres-publics.csv"
-            if not releve.is_file() or not cmp(derniere_capture, releve, shallow=False):
-                with TemporaryDirectory(prefix=".releve.", dir=donnees) as dossier:
-                    temporaire = Path(dossier) / releve.name
-                    copyfile(derniere_capture, temporaire)
-                    temporaire.replace(releve)
-            print(publier_catalogue(donnees, destination))
+            with verrouiller(donnees / mises_a_jour.DOSSIER):
+                if not releve.is_file() or not cmp(derniere_capture, releve, shallow=False):
+                    with TemporaryDirectory(prefix=".releve.", dir=donnees) as dossier:
+                        temporaire = Path(dossier) / releve.name
+                        copyfile(derniere_capture, temporaire)
+                        temporaire.replace(releve)
+                print(publier_catalogue(donnees, destination))
+                mises_a_jour.enregistrer(donnees, {releve.name: derniere_capture.stem.rsplit("-", 1)[-1]})
         horodatage.unlink()
 
 

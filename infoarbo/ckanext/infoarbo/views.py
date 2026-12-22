@@ -1,4 +1,5 @@
 import csv
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ from .cartographie import FICHIER_QUARTIERS
 from .catalogue import ANCIENS_NOMS_CDNNDG, CAPTURE, MIMES, SECTIONS, catalogue, noms_arrondissements
 from .cours import charger_cours, suggerer_cours, trouver_cour
 from .diversite import preparer_graphiques
-from . import DHP_DISPLAY_LIMIT, camionnage, preferences, terrain
+from . import DHP_DISPLAY_LIMIT, camionnage, mises_a_jour, preferences, terrain
 
 
 FICHIERS_DIVERSITE = ("diversite-par-arrondissement.csv", "composition-taxonomique.csv")
@@ -132,6 +133,19 @@ def creer_routes(dossiers, rendu=render_template, lien=url_for, cadre="infoarbo/
         nom = max((nom for nom in ressources if CAPTURE.fullmatch(nom)), default=None)
         return page("infoarbo/a_propos.html", cadre=cadre, lien=lien, titre="À propos",
                     capture=ressources[nom][0] if nom else None)
+
+    @routes.get("/mises-a-jour")
+    def voir_mises_a_jour():
+        journal = mises_a_jour.lire(dossiers().get("donnees"))
+        sources = journal["sources"]
+        titres = {**mises_a_jour.TITRES, **{nom: nom for nom in sources if nom not in mises_a_jour.TITRES}}
+
+        def date_locale(iso):
+            return datetime.fromisoformat(iso).astimezone(terrain.MONTREAL).strftime("%Y-%m-%d à %H h %M")
+
+        return page("infoarbo/mises_a_jour.html", cadre=cadre, lien=lien, titre="Mises à jour des données",
+                    titres=titres, sources=sources, historique=journal["historique"], date_locale=date_locale,
+                    details=request.args.get("details") == "1")
 
     @routes.route("/options", methods=["GET", "POST"])
     def anciennes_options():

@@ -987,18 +987,106 @@
 
 .ia-options {
     display: grid;
-    gap: 0.5rem;
-    max-width: 34rem;
-    justify-items: start;
+    gap: 1rem;
+    max-width: 46rem;
+    accent-color: var(--ia-rouge);
+}
+
+.ia-terrain .ia-options-section {
+    display: grid;
+    gap: 0.65rem;
+    margin: 0;
+    padding: clamp(0.85rem, 3vw, 1.4rem);
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.75rem;
+}
+
+.ia-options-section h2,
+.ia-options-section p {
+    margin: 0;
+}
+
+.ia-options-section h2 {
+    font-size: 1.25rem;
+}
+
+.ia-options-section > label,
+.ia-options-grille > div > label,
+.ia-options-fonds legend {
+    font-weight: 600;
 }
 
 .ia-options :is(input[type="search"], input[type="number"], select) {
     width: 100%;
-    margin-bottom: 0.5rem;
+    min-height: 2.75rem;
+    margin: 0;
+    padding: 0.55rem 0.75rem;
+    border: 1px solid #827a80;
+    border-radius: 0.4rem;
+    font: inherit;
 }
 
-.ia-options .ia-terrain-saisie {
-    width: 100%;
+.ia-options-grille {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.6rem;
+    align-items: end;
+}
+
+.ia-options-grille > div {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.ia-options-fonds {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+
+.ia-options-fonds legend {
+    padding: 0 0 0.4rem;
+}
+
+.ia-options-fonds .ia-options-grille {
+    align-items: stretch;
+}
+
+.ia-option-fond,
+.ia-option-case {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    cursor: pointer;
+}
+
+.ia-options :is(.ia-option-fond, .ia-option-case) input {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+}
+
+.ia-option-fond {
+    min-height: 3rem;
+    padding: 0.55rem 0.7rem;
+    border: 1px solid var(--ia-bordure);
+    border-radius: 0.45rem;
+}
+
+.ia-option-fond:has(:checked) {
+    border-color: var(--ia-rouge);
+    background: var(--ia-fond);
+}
+
+.ia-option-fond:has(:focus-visible) {
+    outline: 2px solid var(--ia-encre);
+    outline-offset: 2px;
+}
+
+.ia-options > button {
+    justify-self: start;
 }
 
 .ia-repere-carte {
@@ -1043,7 +1131,7 @@
     font-weight: 600;
 }
 
-.ia-terrain input:not([type="checkbox"]) {
+.ia-terrain input:is([type="search"], [type="number"]) {
     box-sizing: border-box;
     width: 100%;
     min-height: 2.8rem;

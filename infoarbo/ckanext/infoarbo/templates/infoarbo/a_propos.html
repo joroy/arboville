@@ -9,7 +9,9 @@
     <h2>Données et mises à jour</h2>
     <p>Le relevé arboricole est synchronisé chaque mois. Les entraves, leurs impacts et les zones de camionnage sont actualisés quotidiennement.</p>
     {% if capture %}<p>Dernière capture disponible · <a href="{{ lien('infoarbo.consulter', nom=capture.nom) }}">{{ capture.titre }}</a></p>{% endif %}
+    <p><a href="{{ lien('infoarbo.voir_mises_a_jour') }}">Voir les mises à jour des données</a></p>
     <p><a href="{{ lien('infoarbo.accueil') }}#sources">Consulter les données sources et les captures</a></p>
+    <p>Les adresses des cours de service s’appuient sur les <a href="https://donnees.montreal.ca/dataset/05ae679d-3fd5-4e00-ad11-19697e1e80ac">bâtiments municipaux</a> de la Ville de Montréal (CC BY 4.0).</p>
     <h2>Code source</h2>
     <p><a href="https://github.com/joroy/arboville/tree/main/infoarbo">Projet InfoArbo sur GitHub</a></p>
     {% if version_git %}<p>Commit Git <code>{{ version_git }}</code></p>{% endif %}

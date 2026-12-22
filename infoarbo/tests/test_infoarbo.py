@@ -83,7 +83,7 @@ class TestInfoArbo:
         self.root = tmp_path
         for filename in ("justfile", "schema.sql", "ingest.sql", "ckanext/infoarbo/__init__.py",
                          "ckanext/infoarbo/cli.py", "ckanext/infoarbo/operations.py", "ckanext/infoarbo/cartographie.py",
-                         "ckanext/infoarbo/terrain.py", "ckanext/infoarbo/apercu.py"):
+                         "ckanext/infoarbo/terrain.py", "ckanext/infoarbo/apercu.py", "ckanext/infoarbo/mises_a_jour.py"):
             destination = self.root / filename
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(PROJECT / filename, destination)
@@ -193,7 +193,7 @@ class TestInfoArbo:
         self.executable("apt-get", (
             '#!/bin/bash\nset -eu\nprintf "%s\\n" "$*" >> apt.log\n'
             'if [[ "$1" == install ]]; then\n'
-            '    for outil in csvcut libreoffice localc openssl; do /bin/ln -s /bin/true "bin/$outil"; done\n'
+            '    for outil in libreoffice localc openssl; do /bin/ln -s /bin/true "bin/$outil"; done\n'
             'fi\n'
         ))
         self.executable("python3", (
@@ -212,7 +212,7 @@ class TestInfoArbo:
         assert (self.root / "résultats locaux").is_dir()
         update, install = (self.root / "apt.log").read_text().splitlines()
         assert update == "update"
-        assert install.split()[:6] == ["install", "-y", "csvkit", "libreoffice-calc", "openssl", "python3-venv"]
+        assert install.split()[:5] == ["install", "-y", "libreoffice-calc", "openssl", "python3-venv"]
         installation_python = (
             "-m pip install matplotlib numpy openpyxl Flask>=2.2,<4 pytest "
             "ruff>=0.17,<0.18 shapely>=2.1,<3 pyproj>=3,<4 ijson>=3,<4 -e ."
@@ -229,12 +229,14 @@ class TestInfoArbo:
         self.command("just", "sync")
         assert (self.root / "data" / "arbres-publics.csv").read_bytes() == content
         assert (self.root / "data" / "canopee-2019.zip").read_text() == "archive simulée"
+        journal = json.loads((self.root / "data" / ".mises-a-jour" / "sources.json").read_text())
+        assert set(journal["sources"]) == {"arbres-publics.csv", "canopee-2019.zip"}
 
     def test_synchronise_une_seule_source_par_nom(self):
         self.substitute_wget(inventory_csv({"DHP": 10}))
         destination = self.root / "sources isolées"
         self.command("just", "sync", str(destination), "canopee-2019.zip")
-        assert [path.name for path in destination.iterdir()] == ["canopee-2019.zip"]
+        assert {path.name for path in destination.iterdir()} == {"canopee-2019.zip", ".mises-a-jour"}
         self.command("just", "sync", str(destination), "inconnu.csv", succeeds=False)
 
     def test_sync_daily_actualise_les_travaux_et_le_camionnage(self):
@@ -254,6 +256,30 @@ class TestInfoArbo:
         assert not list(self.snapshots.iterdir())
         assert not (donnees / "infoarbo.duckdb").exists()
         assert not (self.root / "result").exists()
+
+    def test_sync_suit_les_verifications_et_les_changements_de_contenu(self):
+        nom = "entraves-travaux-en-cours.csv"
+        chemin = self.root / "data" / ".mises-a-jour" / "sources.json"
+        commande = ("just", "sync", "data", nom)
+
+        def synchroniser(contenu, code=0):
+            self.substitute_wget(b"", exit_code=code, sources={nom: contenu})
+            self.command(*commande, succeeds=not code)
+            return json.loads(chemin.read_text())
+
+        contenu = b'permis,description\n1,"voie\nfermee"\n'
+        initial = synchroniser(contenu)
+        identique = synchroniser(contenu)
+        modification = synchroniser(contenu + b"2,trottoir\n")
+        echec = synchroniser(contenu, code=1)
+
+        assert initial["sources"][nom]["nombre"] == 1
+        assert identique["sources"][nom]["version"] == initial["sources"][nom]["version"]
+        assert identique["sources"][nom]["verification"] > initial["sources"][nom]["verification"]
+        assert len(identique["historique"]) == 1
+        assert modification["sources"][nom]["ecart"] == 1
+        assert [entree["nombre"] for entree in modification["historique"]] == [2, 1]
+        assert echec == modification
 
     def test_sync_monthly_s_arrete_si_le_releve_est_invalide(self):
         self.substitute_wget(b"EMP_NO,DHP\n42,30\n")
@@ -737,7 +763,7 @@ class TestInfoArbo:
         assert "Autre" not in comparison
         assert "2 / 19" in comparison
 
-    def test_export_siglenom_produit_les_csv_et_le_classeur(self):
+    def test_export_siglenom_produit_le_repertoire_cdnndg_et_le_classeur_pour_l_envoi(self):
         essences = [
             ("ZE", "Zelkova", "Zelkova du Japon"),
             ("AB", "Abies", "Sapin"),
@@ -747,24 +773,23 @@ class TestInfoArbo:
             ("PI", "Picea", "Épicéa"),
             ("QU", "Quercus", "Chêne, rouge"),
         ]
+        arrondissement = "Côte-des-Neiges–Notre-Dame-de-Grâce"
+        (self.root / "data" / "liste-arrondissements.csv").write_text(
+            f"Nom officiel,Acronyme\n{arrondissement},CDNNDG\n", encoding="utf-8-sig",
+        )
         (self.root / "data" / "arbres-publics.csv").write_bytes(inventory_csv(
-            *({"Sigle": sigle, "Essence_latin": latin, "Essence_fr": francais}
+            *({"ARROND_NOM": arrondissement, "Sigle": sigle, "Essence_latin": latin, "Essence_fr": francais}
               for index, (sigle, latin, francais) in enumerate(essences)
               for _ in range(len(essences) - index)),
-            {"Sigle": "EX", "ARROND": 8},
+            {"Sigle": "EX", "ARROND": 8, "ARROND_NOM": "Autre"},
         ))
-        result_dir = self.root / "result"
+        result_dir = self.root / "result" / "siglenom"
         shutil.copyfile(PROJECT / "siglenom.py", self.root / "siglenom.py")
         self.executable("python3", f'#!/bin/bash\nexec {shlex.quote(sys.executable)} "$@"\n')
-        self.executable(
-            "csvcut",
-            "#!/usr/bin/env python3\n"
-            "import csv, sys\n"
-            "assert sys.argv[1:3] == ['-c', '1-3']\n"
-            "with open(sys.argv[3], newline='', encoding='utf-8') as source:\n"
-            "    csv.writer(sys.stdout).writerows(row[:3] for row in csv.reader(source))\n",
-        )
-        self.command("just", "siglenom-cdn", "2")
+        self.substitute_libreoffice()
+        sans_classeur = self.command("just", "send-siglenom", "lecteur@example.net", succeeds=False)
+        assert "Classeur introuvable. Lance just siglenom." in sans_classeur.stderr
+        self.command("just", "siglenom", "2")
         with (result_dir / "siglenom_with_count-CDNNDG.csv").open(newline="", encoding="utf-8") as output:
             titres, *lignes = list(csv.reader(output))
         assert titres == ["Sigle", "Essence_latin", "Essence_fr", "count_star()"]
@@ -782,16 +807,18 @@ class TestInfoArbo:
         assert printable.sheet_properties.pageSetUpPr.fitToPage is True
         assert (printable.page_setup.fitToWidth, printable.page_setup.fitToHeight) == (1, 1)
         marges = printable.page_margins
-        assert (marges.left, marges.right, marges.top, marges.bottom) == (0.25, 0.25, 0.25, 0.25)
+        assert (marges.left, marges.right, marges.top, marges.bottom) == (0.25, 0.25, 0.40, 0.25)
+        assert printable.oddHeader.center.text == arrondissement
         for col, expected in ((1, ["AB", "ZE"]), (5, ["AC", "TI"]), (9, ["PI", "UL"])):
             assert all(printable.cell(1, c).font.color.rgb == "FFFFFFFF" for c in range(col, col + 3))
             assert [printable.cell(row, col).value for row in (2, 3)] == expected
         workbook.close()
+        assert (result_dir / "SigleNom-CDNNDG.pdf").read_bytes() == b"%PDF-1.7"
         envoi = self.command("just", "--dry-run", "send-siglenom", "lecteur@example.net")
-        assert "result/SigleNom-CDNNDG.xlsx" in envoi.stderr
+        assert "result/siglenom/SigleNom-CDNNDG.xlsx" in envoi.stderr
 
         fichiers = {path.name: path.read_bytes() for path in result_dir.iterdir()}
-        self.command("just", "siglenom-cdn", "0", succeeds=False)
+        self.command("just", "siglenom", "0", succeeds=False)
         assert {path.name: path.read_bytes() for path in result_dir.iterdir()} == fichiers
 
     def test_siglenom_produit_quatre_exports_par_arrondissement(self):
@@ -805,7 +832,7 @@ class TestInfoArbo:
         releve = self.root / "data" / "arbres-publics.csv"
         ac = {"ARROND_NOM": "Cote-des-Neiges - Notre-Dame-de-Grace", "Sigle": "AC", "Essence_latin": "Acer"}
         qu = {"ARROND": 24, "ARROND_NOM": "Lachine", "Sigle": "QU", "Essence_latin": "Quercus"}
-        releve.write_bytes(inventory_csv(ac, qu, qu))
+        releve.write_bytes(inventory_csv(ac, qu, qu, *({**ac, "Sigle": f"AC{i:03d}"} for i in range(195))))
         dossier = self.root / "result" / "siglenom"
 
         for _ in range(2):
@@ -821,6 +848,14 @@ class TestInfoArbo:
         classeur = load_workbook(dossier / "SigleNom-LAC.xlsx")
         assert classeur.sheetnames == ["siglenom", "siglenomprint"]
         assert classeur["siglenomprint"]["A2"].value == "QU"
+        classeur.close()
+
+        classeur = load_workbook(dossier / "SigleNom-CDNNDG.xlsx")
+        assert classeur["siglenom"].max_row == 197
+        imprimable = classeur["siglenomprint"]
+        assert imprimable.max_row == 66
+        for colonne in (1, 5, 9):
+            assert all(imprimable.cell(ligne, colonne).value for ligne in range(2, 67))
         classeur.close()
 
         releve.write_bytes(inventory_csv(ac))
@@ -931,6 +966,10 @@ class TestInfoArbo:
         archives = sorted(self.snapshots.glob("arbres-publics-*.csv"))
         assert len(archives) == 2
         assert not (donnees / ".sync-monthly" / "horodatage").exists()
+        journal = json.loads((donnees / ".mises-a-jour" / "sources.json").read_text())
+        assert journal["sources"]["arbres-publics.csv"]["nombre"] == 1
+        assert set(journal["sources"]) == {"arbres-publics.csv", *referentiels}
+        assert len(journal["historique"]) == 6
         assert archives[-1].read_bytes() == contenu
         assert self.query("SELECT count(*) FROM captures") == [["2"]]
         assert self.query("SELECT DHP FROM inventaire ORDER BY DHP") == [["30.0"], ["60.0"]]
@@ -979,6 +1018,22 @@ class TestInfoArbo:
         assert not journal["2024-04-01"]["variation_arbres"]
         variations = lire("changements-essences-mensuels.csv")
         assert {ligne["essence"]: ligne["variation_arbres"] for ligne in variations} == {"ACRU": "1", "QURU": "1"}
+
+
+@pytest.mark.parametrize(("nom", "attendu"), (
+    ("Quercus\n  rubra", "Quercus rubra"),
+    ("0123456789012345678901234567890123", "0123456789012345678901234567890123"),
+    ("012345678901234567890123456789012345", "012345678901234567890123456789012…"),
+))
+def test_siglenom_place_les_noms_sur_une_ligne(nom, attendu):
+    essence = ("QURU", nom, nom)
+    classeur = siglenom.creer_classeur([essence], [(*essence, 2)], 58)
+    for feuille in classeur:
+        for cellule in (feuille["B2"], feuille["C2"]):
+            assert cellule.value == attendu
+            assert cellule.alignment.wrap_text is False
+            assert cellule.alignment.shrink_to_fit is True
+    classeur.close()
 
 
 @pytest.mark.parametrize("port", [587, 465])

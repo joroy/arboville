@@ -4,7 +4,6 @@ set -euo pipefail
 installer_systeme() {
     local packages=() apt=(apt-get)
     command -v wget >/dev/null || packages+=(wget)
-    command -v csvcut >/dev/null || packages+=(csvkit)
     command -v libreoffice >/dev/null && command -v localc >/dev/null || packages+=(libreoffice-calc)
     command -v awk >/dev/null || packages+=(mawk)
     command -v flock >/dev/null || packages+=(util-linux)

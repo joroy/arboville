@@ -91,7 +91,7 @@ site-https port="5443" certificat="" cle="":
 test-ckan url:
     INFOARBO_CKAN_URL="$1" "{{PYTHON}}" -B -m pytest -v tests_ckan
 
-all: deps sync siglenom-cdn
+all: deps sync siglenom
 
 # Installe les dépendances d’InfoArbo sur Ubuntu et prépare les dossiers locaux.
 [positional-arguments]
@@ -100,12 +100,7 @@ deps destination_donnees=DATA_DIR destination_resultats=RESULT_DIR:
 
 [positional-arguments]
 sync destination=DATA_DIR fichier="":
-    if test -f "{{URLS}}"; then \
-        awk -F/ -v fichier="$2" 'fichier == "" || $NF == fichier' "{{URLS}}" \
-            | wget -nv -N -P "$1" -i -; \
-    else \
-        echo "Aucun fichier {{URLS}} trouvé, rien à télécharger"; \
-    fi
+    {{INFOARBO}} sync --donnees "$1" --urls "{{URLS}}" -- "$2"
 
 # Actualise les entraves, leurs impacts et les zones de camionnage.
 sync-daily: (sync DATA_DIR "entraves-travaux-en-cours.csv") (sync DATA_DIR "impacts-entraves-travaux-en-cours.csv") (sync DATA_DIR "camion_zones.geojson")
@@ -190,7 +185,7 @@ count-arbres:
 
 # Produit les deux CSV, le classeur et le PDF imprimable par arrondissement.
 [positional-arguments]
-siglenom lignes_par_bloc="58":
+siglenom lignes_par_bloc="65":
     #!/usr/bin/env bash
     set -euo pipefail
     destination="{{RESULT_DIR}}"
@@ -200,28 +195,10 @@ siglenom lignes_par_bloc="58":
     "{{PYTHON}}" siglenom.py exporter "{{DATA_DIR}}/arbres-publics.csv" \
         "{{DATA_DIR}}/liste-arrondissements.csv" "$destination/siglenom" "$1"
 
-# Exporte les essences de CDN–NDG et prépare leur classeur Excel pour l’envoi.
-[positional-arguments]
-siglenom-cdn lignes_par_bloc="58":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    destination="{{RESULT_DIR}}"
-    mkdir -p -- "$destination"
-    exec 9<"$destination"
-    flock -x 9
-    temporaire=$(mktemp -d "$destination/.siglenom.XXXXXXXX")
-    trap 'rm -rf -- "$temporaire"' EXIT
-    just list-essence-csv 7 > "$temporaire/siglenom_with_count-CDNNDG.csv"
-    csvcut -c 1-3 "$temporaire/siglenom_with_count-CDNNDG.csv" > "$temporaire/siglenom-CDNNDG.csv"
-    "{{PYTHON}}" siglenom.py generer "$temporaire" "$1"
-    mv -- "$temporaire/siglenom_with_count-CDNNDG.csv" "$temporaire/siglenom-CDNNDG.csv" \
-        "$temporaire/SigleNom-CDNNDG.xlsx" "$destination/"
-    printf '%s\n' "$destination/SigleNom-CDNNDG.xlsx"
-
 # Envoie le classeur SigleNom-CDNNDG.xlsx déjà généré au destinataire indiqué.
 [positional-arguments]
 send-siglenom destinataire:
-    "{{PYTHON}}" siglenom.py envoyer "{{RESULT_DIR}}/SigleNom-CDNNDG.xlsx" "$1"
+    "{{PYTHON}}" siglenom.py envoyer "{{RESULT_DIR}}/siglenom/SigleNom-CDNNDG.xlsx" "$1"
 
 post:
     ls -al {{RESULT_DIR}}
