@@ -46,10 +46,10 @@ surveiller *options:
 broadcastify-verifier:
     "{{tsradar}}" broadcastify-verifier
 
-# Lance l’aperçu web local.
+# Lance l’aperçu web sur le réseau local.
 [positional-arguments]
 site port="5001":
-    "{{tsradar}}" site --port "$1"
+    "{{tsradar}}" site --reseau-local --port "$1"
 
 # Vérifie le code Python et les tests avec Ruff.
 [positional-arguments]

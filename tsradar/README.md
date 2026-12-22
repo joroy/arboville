@@ -132,7 +132,7 @@ Dans le profil SDRTrunk, ajoute un flux **Broadcastify Call** dans **Playlist Ed
 just site
 ```
 
-Ouvre `http://127.0.0.1:5001/` sur la machine qui héberge l’aperçu. Pour changer le port, lance par exemple `just site 8080`.
+`just site` lance l’aperçu sur `0.0.0.0:5001`. Ouvre `http://127.0.0.1:5001/` sur la machine qui héberge l’aperçu. Depuis un autre appareil du réseau local, utilise l’adresse IPv4 du serveur, par exemple `http://192.168.1.42:5001/`. Pour changer le port, lance `just site 8080`.
 
 Dans **Captures**, une recherche comme `branche chene` retrouve les transcriptions qui contiennent les deux mots, quels que soient leur casse, leurs accents et leur ordre. Le filtre de dates inclut les deux jours saisis selon le calendrier de Montréal. Ouvre une fiche pour lire la transcription et écouter l’audio.
 

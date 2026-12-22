@@ -42,8 +42,8 @@ Ces consignes s’appliquent aux changements dans `tsradar/`.
   à Montréal. Conserve une seule notification par capture et par règle.
 - À l’import automatique, utilise l’heure inscrite par SDRTrunk dans le nom
   du fichier. Associe une clé d’idempotence stable aux reprises d’envoi.
-- Garde les données locales dans `data/`. L’aperçu écoute sur l’interface
-  de boucle locale et les recettes de test utilisent des captures synthétiques.
+- Garde les données locales dans `data/`. Les recettes de test utilisent des
+  captures synthétiques.
 
 ## Commandes de travail
 
@@ -61,7 +61,7 @@ Exécute les recettes depuis `tsradar/`.
   configurés. Le profil CDN–NDG est dans `collecte.cdn-ndg.toml`.
 - `just surveiller` importe les enregistrements stabilisés selon les filtres.
 - `just broadcastify-verifier` vérifie les identifiants d’un nœud sans audio.
-- `just site` démarre l’aperçu à `http://127.0.0.1:5001/`.
+- `just site` démarre l’aperçu sur toutes les interfaces IPv4, au port 5001.
 - `just lint` exécute Ruff sur le code Python et les tests.
 - `just test` exécute la suite pytest hors ligne.
 

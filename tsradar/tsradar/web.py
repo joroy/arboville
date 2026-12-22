@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from hmac import compare_digest
 from html import escape
 from io import BytesIO
+from ipaddress import AddressValueError, IPv4Address
 import re
 from secrets import token_hex
 from xml.etree import ElementTree as XML
@@ -25,13 +26,24 @@ def texte_xml(valeur):
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "", valeur)
 
 
-def creer_app(base):
+def creer_app(base, *, reseau_local=False):
     app = Flask(__name__)
+    hotes_locaux = ("127.0.0.1", "localhost")
     app.config.update(
         SECRET_KEY=token_hex(32),
         SESSION_COOKIE_SAMESITE="Strict",
-        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
+        TRUSTED_HOSTS=None if reseau_local else hotes_locaux,
     )
+
+    if reseau_local:
+        @app.before_request
+        def verifier_hote():
+            hote = request.host.partition(":")[0]
+            if hote not in hotes_locaux:
+                try:
+                    IPv4Address(hote)
+                except AddressValueError:
+                    abort(400, "Utilise l’adresse IPv4 du serveur.")
 
     @app.template_filter("heure_montreal")
     def heure_montreal(capture_utc):

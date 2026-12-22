@@ -191,6 +191,26 @@ def test_regles_et_notifications_web(jeu):
         assert db.execute("SELECT count(*) FROM regles").fetchone()[0] == 1
 
 
+@pytest.mark.parametrize(
+    "reseau_local,origine,statut",
+    [
+        (False, "http://localhost:5001", 200),
+        (False, "http://192.168.1.42:5001", 400),
+        (True, "http://localhost:5001", 200),
+        (True, "http://192.168.1.42:5001", 200),
+        (True, "http://autre.example:5001", 400),
+    ],
+)
+def test_acces_apercu_et_flux_rss(jeu, reseau_local, origine, statut):
+    base, _, _ = jeu
+    client = creer_app(base, reseau_local=reseau_local).test_client()
+    assert client.get("/captures", base_url=origine).status_code == statut
+    flux = client.get("/notifications/rss", base_url=origine)
+    assert flux.status_code == statut
+    if statut == 200:
+        assert XML.fromstring(flux.data).findtext("channel/link") == f"{origine}/notifications"
+
+
 def test_flux_rss_vide_et_decouverte(jeu):
     base, _, _ = jeu
     client = creer_app(base).test_client()

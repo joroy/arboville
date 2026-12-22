@@ -53,6 +53,7 @@ def main(argv=None):
     commandes.add_parser("broadcastify-verifier", help="vérifier les identifiants du nœud Broadcastify Calls")
     site = commandes.add_parser("site", help="démarrer l’aperçu web local")
     site.add_argument("--port", type=int, default=5001, choices=range(1, 65536), metavar="PORT")
+    site.add_argument("--reseau-local", action="store_true", help="écouter sur toutes les interfaces IPv4")
     args = cli.parse_args(argv)
 
     try:
@@ -87,7 +88,8 @@ def main(argv=None):
         if args.commande == "site":
             from .web import creer_app
 
-            creer_app(args.base).run(host="127.0.0.1", port=args.port)
+            hote = "0.0.0.0" if args.reseau_local else "127.0.0.1"
+            creer_app(args.base, reseau_local=args.reseau_local).run(host=hote, port=args.port)
         if args.commande == "surveiller":
             from .surveillance import surveiller
 
