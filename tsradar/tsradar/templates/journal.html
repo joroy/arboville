@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+{% block titre %}Journal{% endblock %}
+{% block scripts %}
+    <script src="{{ url_for('static', filename='journal.js') }}" defer></script>
+{% endblock %}
+{% macro lien_page(numero, libelle, repere) %}
+    <a href="{{ url_for('journal', page=numero, **vue) }}" data-journal-action="{{ repere }}">{{ libelle }}</a>
+{% endmacro %}
+{% macro parametres_caches(exclusions) %}
+    {% for cle, valeur in vue.items() if cle not in exclusions and valeur is not none %}
+        <input type="hidden" name="{{ cle }}" value="{{ valeur }}">
+    {% endfor %}
+{% endmacro %}
+{% macro choix_colonne(champ, libelle, choix, vide="Tous") %}
+    <label>{{ libelle }}
+        <select name="{{ champ }}">
+            <option value="">{{ vide }}</option>
+            {% for valeur in choix %}
+                <option value="{{ valeur }}"{% if valeur == colonnes_filtrees[champ] %} selected{% endif %}>{{ valeur }}</option>
+            {% endfor %}
+        </select>
+    </label>
+{% endmacro %}
+{% block contenu %}
+    <div class="haut-page">
+        <h1>Journal</h1>
+        <a class="bouton bouton-rss" href="{{ url_for('notifications_rss') }}" type="application/rss+xml">
+            <span class="icone-rss" aria-hidden="true"></span>
+            Flux RSS
+        </a>
+    </div>
+    <div id="vue-journal">
+        <div class="filtres filtres-journal">
+            {% if filtres %}
+                <form class="filtre-regle-journal" action="{{ url_for('journal') }}" method="get" data-journal-action="regle">
+                    {{ parametres_caches(('regle',)) }}
+                    <label>Règle de surveillance
+                        <select name="regle">
+                            <option value="">Toutes les règles</option>
+                            {% for choix in filtres %}
+                                <option value="{{ choix.expression }}"{% if choix.expression == regle %} selected{% endif %}>{{ choix.expression }}</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <button type="submit">Filtrer</button>
+                </form>
+            {% endif %}
+            <form action="{{ url_for('journal') }}" method="get" data-journal-action="filtres">
+                {% if not toutes_311 %}<input type="hidden" name="toutes_311" value="1">{% endif %}
+                {{ parametres_caches(('regle', 'toutes_311', 'type')) }}
+                <button class="secondaire interrupteur-journal" type="submit" role="switch" aria-checked="{{ 'false' if toutes_311 else 'true' }}">
+                    <span class="icone-interrupteur" aria-hidden="true"></span>
+                    Filtres de surveillance
+                </button>
+            </form>
+            {% if toutes_311 %}<p class="aide meta">Toutes les requêtes 311</p>{% endif %}
+        </div>
+        <form class="filtres filtres-colonnes-journal" action="{{ url_for('journal') }}" method="get"
+              data-journal-action="colonnes" aria-label="Filtres par colonne">
+            {{ parametres_caches(champs_filtrables) }}
+            {% if not toutes_311 %}{{ choix_colonne("type", "Type", types) }}{% endif %}
+            <label>Du <input type="date" name="du" value="{{ colonnes_filtrees.du }}"></label>
+            <label>Au <input type="date" name="au" value="{{ colonnes_filtrees.au }}"></label>
+            <label>Événement <input type="search" name="evenement" value="{{ colonnes_filtrees.evenement }}"></label>
+            <label>Nº 311 <input type="search" name="numero" value="{{ colonnes_filtrees.numero }}"></label>
+            <label>Adresse <input type="search" name="adresse" value="{{ colonnes_filtrees.adresse }}"></label>
+            <label>Code postal <input type="search" name="code_postal" value="{{ colonnes_filtrees.code_postal }}"></label>
+            {{ choix_colonne("arrondissement", "Arrondissement", arrondissements, "Tous les arrondissements") }}
+            {{ choix_colonne("statut", "Statut 311", statuts, "Tous les statuts") }}
+            <div class="actions-regle aide">
+                <button type="submit">Filtrer les colonnes</button>
+                {% if colonnes_filtrees.values() | select | list %}
+                    <a class="bouton secondaire" data-journal-action="effacer-colonnes"
+                       href="{{ url_for('journal', regle=vue.regle, toutes_311=vue.toutes_311, tri=vue.tri, sens=vue.sens, arrondissement='') }}">Effacer les filtres de colonnes</a>
+                {% endif %}
+            </div>
+        </form>
+        <div id="resultats-journal" tabindex="-1">
+            {% if occurrences %}
+                <div class="panneau panneau-journal" role="region" aria-label="Tableau du Journal" tabindex="0">
+                    <table class="tableau-journal" aria-label="{{ 'Requêtes 311' if toutes_311 else 'Événements du Journal' }}">
+                        <thead>
+                            <tr>
+                                {% for champ, libelle in colonnes.items() %}
+                                    {% set prochain = ('asc' if sens == 'desc' else 'desc') if tri == champ else ('desc' if champ == 'date' else 'asc') %}
+                                    <th class="colonne-{{ champ }}" scope="col"{% if tri == champ %} aria-sort="{{ 'ascending' if sens == 'asc' else 'descending' }}"{% endif %}>
+                                        <a href="{{ url_for('journal', **dict(vue, tri=champ, sens=prochain)) }}" data-journal-action="tri-{{ champ }}">
+                                            {{ libelle }} <span aria-hidden="true">{{ ('↑' if sens == 'asc' else '↓') if tri == champ else '↕' }}</span>
+                                        </a>
+                                    </th>
+                                {% endfor %}
+                                {% if not toutes_311 %}<th scope="col">Règles</th>{% endif %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for evenement, correspondances in occurrences %}
+                                <tr>
+                                    <td>{{ evenement.type }}</td>
+                                    <td class="date-journal">
+                                        <time datetime="{{ evenement.instant }}">{{ evenement.instant | heure_montreal }}</time>
+                                        {% if evenement.type == 'Fusion' %}
+                                            <span class="meta date-311">311 · <time datetime="{{ evenement.creation_utc }}">{{ evenement.creation_utc | heure_montreal }}</time></span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if evenement.capture_id %}
+                                            <a href="{{ url_for('capture', identifiant=evenement.capture_id) }}">{{ evenement.titre }}</a>
+                                            {% if evenement.requete_id %}
+                                                <span class="meta">{{ evenement.sujet or evenement.nature or "Requête 311" }}</span>
+                                            {% endif %}
+                                        {% else %}
+                                            {{ evenement.titre }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{% if evenement.numero %}Nº {{ evenement.numero }}{% else %}—{% endif %}</td>
+                                    <td>{{ evenement.adresse or "—" }}</td>
+                                    <td>
+                                        {% if evenement.code_postal %}
+                                            <a href="{{ evenement.code_postal | lien_code_postal }}" target="_blank" rel="noopener noreferrer"
+                                               aria-label="{{ evenement.code_postal }} sur Google Maps">{{ evenement.code_postal }}</a>
+                                        {% else %}—{% endif %}
+                                    </td>
+                                    <td>{{ evenement.arrondissement or "—" }}</td>
+                                    <td>{{ evenement.statut or "—" }}</td>
+                                    {% if not toutes_311 %}
+                                        <td>
+                                            <ul class="regles-journal">
+                                                {% for correspondance in correspondances %}
+                                                    <li{% if correspondance.notification_id %} id="notification-{{ correspondance.notification_id }}"{% endif %}>{{ correspondance.expression }}</li>
+                                                {% endfor %}
+                                            </ul>
+                                        </td>
+                                    {% endif %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p class="meta compte-journal">Page {{ page }} sur {{ pages }} · {{ total }} {{ "événement" if total == 1 else "événements" }}</p>
+                {% if pages > 1 %}
+                    {% set debut = [1, page - 1] | max %}
+                    {% set fin = [pages, page + 1] | min %}
+                    <nav class="pagination" aria-label="Pagination du Journal">
+                        {% if page > 1 %}{{ lien_page(page - 1, "Page précédente", "precedente") }}{% endif %}
+                        {% if debut > 1 %}{{ lien_page(1, 1, "premiere") }}{% endif %}
+                        {% if debut > 2 %}<span aria-hidden="true">…</span>{% endif %}
+                        {% for numero in range(debut, fin + 1) %}
+                            {% if numero == page %}<span aria-current="page">{{ numero }}</span>
+                            {% else %}{{ lien_page(numero, numero, "page-" ~ numero) }}{% endif %}
+                        {% endfor %}
+                        {% if fin < pages - 1 %}<span aria-hidden="true">…</span>{% endif %}
+                        {% if fin < pages %}{{ lien_page(pages, pages, "derniere") }}{% endif %}
+                        {% if page < pages %}{{ lien_page(page + 1, "Page suivante", "suivante") }}{% endif %}
+                    </nav>
+                {% endif %}
+            {% elif erreur %}
+                <p class="panneau erreur" role="alert">{{ erreur }}</p>
+            {% else %}
+                <p class="panneau meta">Aucun événement à afficher.</p>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

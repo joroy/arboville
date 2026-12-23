@@ -22,6 +22,23 @@ deps-sdrtrunk:
 init:
     "{{tsradar}}" init
 
+# Synchronise les sources de données de TSRadar.
+[positional-arguments]
+sync *options:
+    "{{tsradar}}" sync "$@"
+
+# Rattrape et actualise les dernières requêtes 311.
+sync-daily:
+    "{{tsradar}}" sync-daily
+
+# Installe et active la minuterie systemd utilisateur.
+installer-sync-systemd:
+    bash systemd/installer.sh
+
+# Affiche les synchronisations planifiées de TSRadar.
+list-systemd:
+    systemctl --user list-timers --all 'tsradar-*'
+
 # Importe un enregistrement terminé. Voir just importer --help.
 [positional-arguments]
 importer *options:

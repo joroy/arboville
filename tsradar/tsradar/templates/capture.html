@@ -16,4 +16,32 @@
             <p>{{ capture.texte or "Aucune parole transcrite." }}</p>
         </section>
     </div>
+    <section class="panneau rapprochement-311" aria-labelledby="titre-rapprochement-311">
+        <h2 id="titre-rapprochement-311">Rapprochement 311</h2>
+        {% if not actualisation %}
+            <p>Les requêtes 311 seront disponibles après <code>just sync</code>.</p>
+        {% else %}
+            <p class="meta">Recherche à ±{{ delta }} min · <a href="{{ url_for('preferences') }}">Préférences</a></p>
+            {% if correspondance %}
+                {% set requete, ecart = correspondance %}
+                <p><strong>{{ requete.sujet or requete.nature or "Requête 311" }}</strong>{% if requete.numero %} · Nº {{ requete.numero }}{% endif %}</p>
+                {% if requete.arrondissement or requete.statut %}
+                    <p>{{ [requete.arrondissement, requete.statut] | select | join(" · ") }}</p>
+                {% endif %}
+                <p class="meta">
+                    Créée le <time datetime="{{ requete.creation_utc }}">{{ requete.creation_utc | heure_montreal }}</time>
+                    {% if ecart %}
+                        {% set secondes = ecart | abs | round | int %}
+                        · {% if secondes >= 60 %}{{ secondes // 60 }} min {% endif %}{{ secondes % 60 }} s
+                        {{ "avant" if ecart < 0 else "après" }} la capture
+                    {% else %}
+                        · Au même instant que la capture
+                    {% endif %}
+                </p>
+                <p class="meta">Correspondance proposée d’après l’heure de création.</p>
+            {% else %}
+                <p>Aucune requête créée dans cet intervalle.</p>
+            {% endif %}
+        {% endif %}
+    </section>
 {% endblock %}

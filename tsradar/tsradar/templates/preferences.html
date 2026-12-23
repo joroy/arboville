@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block titre %}Préférences{% endblock %}
+{% block contenu %}
+    <div class="haut-page"><h1>Préférences</h1></div>
+    <form class="filtres filtres-preferences" action="{{ url_for('preferences') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if erreur %}<p class="erreur aide" role="alert">{{ erreur }}</p>{% endif %}
+        {% if enregistrees %}<p class="meta aide" role="status">Préférences enregistrées.</p>{% endif %}
+        <label for="arrondissement-prefere">Arrondissement préféré</label>
+        <select id="arrondissement-prefere" name="arrondissement">
+            <option value="">Aucun arrondissement préféré</option>
+            {% for nom in arrondissements %}
+                <option value="{{ nom }}"{% if nom == arrondissement %} selected{% endif %}>{{ nom }}</option>
+            {% endfor %}
+        </select>
+        <label for="delta_311">Intervalle de rapprochement 311 (minutes)</label>
+        <input id="delta_311" name="delta_311" type="number" min="0" max="{{ delta_max }}" step="1"
+               value="{{ delta }}" aria-describedby="aide-delta-311" required>
+        <p class="meta aide" id="aide-delta-311">Le même délai s’applique avant et après l’heure de la capture.</p>
+        <button type="submit">Enregistrer</button>
+    </form>
+{% endblock %}

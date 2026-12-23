@@ -1,0 +1,9 @@
+[Unit]
+Description=Synchronisation quotidienne de TSRadar à 6 h
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 America/Toronto
+Persistent=true
+
+[Install]
+WantedBy=timers.target

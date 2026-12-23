@@ -21,6 +21,8 @@
 body {
     margin: 0;
     min-height: 100vh;
+    display: flex;
+    flex-direction: column;
     background: radial-gradient(ellipse at 90% 0%, #25323e 0%, transparent 35rem);
 }
 
@@ -95,7 +97,35 @@ header { background: var(--barre); border-bottom: 1px solid var(--trait); }
     color: var(--jaune-clair);
 }
 
-main { padding-block: clamp(2rem, 5vw, 4rem) 3.5rem; }
+.entete nav .lien-preferences {
+    display: inline-grid;
+    place-items: center;
+    width: 2.75rem;
+    min-height: 2.75rem;
+    padding: 0;
+}
+
+.icone-menu {
+    width: 1.1rem;
+    height: 2px;
+    background: currentColor;
+    box-shadow: 0 -5px currentColor, 0 5px currentColor;
+}
+
+main { flex: 1; padding-block: clamp(2rem, 5vw, 4rem) 3.5rem; }
+
+.pied-page {
+    display: grid;
+    justify-items: center;
+    gap: .45rem;
+    border-top: 1px solid var(--trait);
+    padding-block: 1rem 2rem;
+    color: var(--attenue);
+    text-align: center;
+    font-size: .87rem;
+}
+
+.pied-page p { margin: 0; }
 
 .haut-page {
     display: flex;
@@ -146,6 +176,7 @@ h2 { margin: 0 0 .9rem; font-size: 1.1rem; }
 }
 
 .filtres-regles { grid-template-columns: minmax(12rem, 2fr) repeat(2, minmax(8.35rem, 1fr)) auto; }
+.filtres.filtres-preferences { grid-template-columns: minmax(0, 24rem); align-items: start; justify-items: start; }
 label { display: grid; min-width: 0; gap: .35rem; color: var(--attenue); font-size: .86rem; font-weight: 650; }
 
 input, select, button, .bouton {
@@ -172,13 +203,13 @@ button, .bouton {
 
 button:hover, .bouton:hover { background: var(--jaune-clair); border-color: var(--jaune-clair); color: var(--encre); }
 
-button.secondaire {
+button.secondaire, .bouton.secondaire {
     background: var(--champ);
     border-color: var(--trait);
     color: var(--texte);
 }
 
-button.secondaire:hover { background: var(--survol); border-color: var(--attenue); }
+button.secondaire:hover, .bouton.secondaire:hover { background: var(--survol); border-color: var(--attenue); }
 
 .bouton {
     display: inline-flex;
@@ -187,6 +218,77 @@ button.secondaire:hover { background: var(--survol); border-color: var(--attenue
     gap: .5rem;
     padding-inline: .85rem;
     text-decoration: none;
+}
+
+.bouton-icone {
+    display: inline-grid;
+    place-items: center;
+    width: 2.7rem;
+    height: 2.7rem;
+    padding: 0;
+}
+
+.icone-crayon {
+    position: relative;
+    width: 1.23rem;
+    height: .5rem;
+    transform: rotate(-45deg);
+}
+
+.icone-crayon::before, .icone-crayon::after,
+.icone-poubelle::before, .icone-poubelle::after {
+    content: "";
+    position: absolute;
+}
+
+.icone-crayon::before {
+    inset: 0 .31rem 0 0;
+    background: currentColor;
+    clip-path: polygon(0 50%, 28% 0, 100% 0, 100% 100%, 28% 100%);
+}
+
+.icone-crayon::after {
+    inset: 0 0 0 auto;
+    width: .21rem;
+    background: currentColor;
+    border-radius: 0 .1rem .1rem 0;
+}
+
+.icone-poubelle {
+    position: relative;
+    width: .76rem;
+    height: .76rem;
+    margin-top: .27rem;
+    border: 2px solid currentColor;
+    border-top: 0;
+    border-radius: 0 0 .15rem .15rem;
+}
+
+.icone-poubelle::before {
+    inset: -2px -.26rem auto;
+    border-top: 2px solid currentColor;
+}
+
+.icone-poubelle::after {
+    inset: -.3rem auto auto 50%;
+    width: .4rem;
+    height: .24rem;
+    border: 2px solid currentColor;
+    border-bottom: 0;
+    border-radius: .13rem .13rem 0 0;
+    transform: translateX(-50%);
+}
+
+.icone-lecture {
+    margin-left: .12rem;
+    border-block: .44rem solid transparent;
+    border-left: .68rem solid currentColor;
+}
+
+.icone-pause {
+    width: .7rem;
+    height: .86rem;
+    border-inline: .2rem solid currentColor;
 }
 
 .icone-rss {
@@ -210,7 +312,7 @@ button.secondaire:hover { background: var(--survol); border-color: var(--attenue
 .resultats a:hover { text-decoration: underline; }
 .resultats .vide { padding-block: 2rem; color: var(--attenue); }
 
-.ligne-resultat, .regle {
+.ligne-resultat {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
@@ -218,9 +320,9 @@ button.secondaire:hover { background: var(--survol); border-color: var(--attenue
     gap: .3rem 1.1rem;
 }
 
-.ligne-resultat > div, .regle > div { min-width: 0; }
-.regle { align-items: center; }
-.regle button { margin-block: .2rem; }
+.ligne-resultat > div { min-width: 0; }
+.regle { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .6rem .9rem; }
+.actions-regle { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
 
 .meta, .ligne-resultat time {
     color: var(--attenue);
@@ -241,6 +343,54 @@ button.secondaire:hover { background: var(--survol); border-color: var(--attenue
 .fiche .meta { margin: .55rem 0 0; }
 .fiche-panels { display: grid; grid-template-columns: minmax(17rem, .7fr) minmax(0, 1.3fr); align-items: start; gap: 1rem; }
 .panneau { min-width: 0; padding: 1.15rem; }
+.panneau-journal { padding: 0; overflow-x: auto; }
+.filtres-journal { display: flex; flex-wrap: wrap; margin-bottom: 1.1rem; }
+.filtres.filtres-colonnes-journal {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    margin-bottom: 1.1rem;
+}
+.filtre-regle-journal { display: flex; flex: 1 1 18rem; max-width: 26rem; align-items: end; gap: .65rem; }
+.filtre-regle-journal label { flex: 1; }
+.interrupteur-journal { display: inline-flex; align-items: center; gap: .55rem; text-align: left; }
+.icone-interrupteur {
+    position: relative;
+    flex: 0 0 2rem;
+    height: 1.1rem;
+    border: 1px solid var(--attenue);
+    border-radius: 1rem;
+}
+.icone-interrupteur::after {
+    content: "";
+    position: absolute;
+    top: .15rem;
+    left: .15rem;
+    width: .67rem;
+    height: .67rem;
+    border-radius: 50%;
+    background: var(--attenue);
+}
+.interrupteur-journal[aria-checked="true"] .icone-interrupteur { border-color: var(--jaune); }
+.interrupteur-journal[aria-checked="true"] .icone-interrupteur::after { left: 1.05rem; background: var(--jaune); }
+.tableau-journal { width: 100%; min-width: 70rem; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.colonne-type { width: 4.5rem; }
+.colonne-date { width: 12.3rem; }
+.colonne-evenement, .colonne-adresse { width: 16%; }
+.colonne-numero { width: 6.4rem; }
+.colonne-code_postal { width: 7.6rem; }
+.tableau-journal th, .tableau-journal td { padding: .85rem 1rem; vertical-align: top; overflow-wrap: anywhere; }
+.tableau-journal th { background: var(--barre); color: var(--attenue); font-size: .87rem; }
+.tableau-journal th a { color: inherit; text-decoration: none; }
+.tableau-journal th a:hover, .tableau-journal th[aria-sort] a { color: var(--jaune-clair); }
+.tableau-journal td { border-top: 1px solid var(--trait); }
+.date-journal time { font-variant-numeric: tabular-nums; }
+.date-311 { margin-top: .25rem; }
+.compte-journal { text-align: center; margin-top: 1rem; }
+.pagination [aria-current="page"] { color: var(--texte); font-weight: 750; }
+.regles-journal { margin: 0; padding: 0; list-style: none; }
+.regles-journal li + li { margin-top: .3rem; }
+.regles-journal li:target { color: var(--jaune-clair); }
+.rapprochement-311 { margin-top: 1rem; }
+.rapprochement-311 p { margin: .45rem 0 0; }
 audio { display: block; width: 100%; }
 .transcription p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
@@ -253,10 +403,16 @@ audio { display: block; width: 100%; }
 @media (max-width: 36rem) {
     .cadre { width: calc(100% - 2rem); }
     .entete { flex-wrap: wrap; min-height: 0; padding-block: .75rem; gap: .55rem; }
-    .entete nav { flex-basis: 100%; }
-    .entete nav a { padding: .45rem .62rem; }
+    .entete nav { flex-basis: 100%; gap: .2rem; }
+    .entete nav a { padding: .45rem .35rem; font-size: .85rem; }
+    .entete nav .lien-preferences { margin-inline-start: auto; }
     .filtres, .filtres-regles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filtres:not(.filtres-regles) label:nth-of-type(2), .filtres button { grid-column: 1 / -1; }
     .ligne-resultat { flex-direction: column; align-items: flex-start; }
+    .regle { grid-template-columns: auto minmax(0, 1fr); }
+    .regle .actions-regle { grid-column: 2; }
     .fiche-panels { grid-template-columns: minmax(0, 1fr); }
+    .tableau-journal { font-size: .88rem; }
+    .tableau-journal th { font-size: .8rem; }
+    .tableau-journal th, .tableau-journal td { padding: .6rem .5rem; }
 }

@@ -36,11 +36,10 @@ def envoyer_notifications(base, url, destination):
     with connexion(base) as db:
         livraisons = db.execute(
             """
-            SELECT livraisons_webhook.cle, captures.id AS capture_id, source, capture_utc, expression
+            SELECT livraisons_webhook.cle, captures.id AS capture_id, source, capture_utc, notifications.expression
             FROM livraisons_webhook
             JOIN notifications ON notifications.id = notification_id
             JOIN captures ON captures.id = notifications.capture_id
-            JOIN regles ON regles.id = notifications.regle_id
             WHERE destination = ? AND envoyee_utc IS NULL AND prochain_essai <= ?
             ORDER BY prochain_essai, notification_id
             LIMIT 20

@@ -28,7 +28,7 @@ CREATE TRIGGER IF NOT EXISTS captures_indexer AFTER INSERT ON captures BEGIN
 END;
 
 CREATE TABLE IF NOT EXISTS regles (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
     expression TEXT NOT NULL,
     debut TEXT NOT NULL,
     fin TEXT NOT NULL,
@@ -39,9 +39,12 @@ CREATE TABLE IF NOT EXISTS regles (
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY,
     capture_id INTEGER NOT NULL REFERENCES captures (id),
-    regle_id INTEGER NOT NULL REFERENCES regles (id),
+    regle_id INTEGER REFERENCES regles (id) ON DELETE SET NULL,
+    expression TEXT NOT NULL,
     UNIQUE (capture_id, regle_id)
 );
+
+CREATE INDEX IF NOT EXISTS notifications_regle ON notifications (regle_id);
 
 CREATE TABLE IF NOT EXISTS livraisons_webhook (
     notification_id INTEGER PRIMARY KEY REFERENCES notifications (id),
@@ -53,5 +56,48 @@ CREATE TABLE IF NOT EXISTS livraisons_webhook (
 
 CREATE INDEX IF NOT EXISTS livraisons_webhook_attente
     ON livraisons_webhook (destination, prochain_essai) WHERE envoyee_utc IS NULL;
+
+CREATE TABLE IF NOT EXISTS requetes_311 (
+    id INTEGER PRIMARY KEY,
+    numero TEXT NOT NULL,
+    creation_utc TEXT NOT NULL,
+    nature TEXT NOT NULL,
+    sujet TEXT NOT NULL,
+    arrondissement TEXT NOT NULL,
+    statut TEXT NOT NULL,
+    adresse TEXT NOT NULL DEFAULT '',
+    code_postal TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS requetes_311_creation ON requetes_311 (creation_utc, id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS requetes_311_fts USING fts5(
+    nature, sujet, content='requetes_311', content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS requetes_311_indexer AFTER INSERT ON requetes_311 BEGIN
+    INSERT INTO requetes_311_fts (rowid, nature, sujet) VALUES (new.id, new.nature, new.sujet);
+END;
+
+CREATE TRIGGER IF NOT EXISTS requetes_311_desindexer AFTER DELETE ON requetes_311 BEGIN
+    INSERT INTO requetes_311_fts (requetes_311_fts, rowid, nature, sujet)
+        VALUES ('delete', old.id, old.nature, old.sujet);
+END;
+
+CREATE TRIGGER IF NOT EXISTS requetes_311_reindexer AFTER UPDATE OF nature, sujet ON requetes_311 BEGIN
+    INSERT INTO requetes_311_fts (requetes_311_fts, rowid, nature, sujet)
+        VALUES ('delete', old.id, old.nature, old.sujet);
+    INSERT INTO requetes_311_fts (rowid, nature, sujet) VALUES (new.id, new.nature, new.sujet);
+END;
+
+CREATE TABLE IF NOT EXISTS sources_sync (
+    nom TEXT PRIMARY KEY,
+    version TEXT,
+    debut TEXT NOT NULL,
+    fin TEXT NOT NULL,
+    synchronisee_utc TEXT NOT NULL,
+    complet INTEGER NOT NULL DEFAULT 1 CHECK (complet IN (0, 1))
+);
 
 COMMIT;

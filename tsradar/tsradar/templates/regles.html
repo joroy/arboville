@@ -2,29 +2,60 @@
 {% block titre %}Surveillance{% endblock %}
 {% block contenu %}
     <div class="haut-page"><h1>Surveillance</h1></div>
-    <form class="filtres filtres-regles" action="{{ url_for('regles') }}" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label class="recherche">Mot clé ou expression
-            <input name="expression" value="{{ request.form.get('expression', '') }}" required>
-        </label>
-        <label>Début <input type="time" name="debut" value="{{ request.form.get('debut', '00:00') }}" required></label>
-        <label>Fin <input type="time" name="fin" value="{{ request.form.get('fin', '00:00') }}" required></label>
-        <button type="submit">Ajouter la règle</button>
-        <p class="meta aide">Heure de Montréal. Deux heures identiques couvrent toute la journée.</p>
-    </form>
-    {% if erreur %}<p class="erreur" role="alert">{{ erreur }}</p>{% endif %}
+    {% if confirmer %}
+        <div class="panneau">
+            <h2>Supprimer la règle « {{ selection.expression }} » ?</h2>
+            <p class="meta">Les notifications déjà créées seront conservées.</p>
+            <form class="actions-regle" action="{{ url_for('regle', identifiant=selection.id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" name="action" value="supprimer">Confirmer la suppression</button>
+                <a class="bouton secondaire" href="{{ url_for('regles') }}">Annuler</a>
+            </form>
+        </div>
+    {% else %}
+        {% set champs = request.form if erreur else selection %}
+        <form class="filtres filtres-regles" action="{{ url_for('regle', identifiant=selection.id) if selection else url_for('regles') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% if selection %}
+                <h2 class="aide">Modifier la règle</h2>
+                <input type="hidden" name="action" value="modifier">
+            {% endif %}
+            {% if erreur %}<p class="erreur aide" role="alert">{{ erreur }}</p>{% endif %}
+            <label class="recherche">Mot clé ou expression
+                <input name="expression" value="{{ champs.expression | default('') }}" required>
+            </label>
+            <label>Début <input type="time" name="debut" value="{{ champs.debut | default('00:00') }}" required></label>
+            <label>Fin <input type="time" name="fin" value="{{ champs.fin | default('00:00') }}" required></label>
+            <button type="submit">{{ "Enregistrer" if selection else "Ajouter la règle" }}</button>
+            <p class="meta aide">Heure de Montréal. Deux heures identiques couvrent toute la journée.</p>
+            {% if selection %}<a class="retour aide" href="{{ url_for('regles') }}">Annuler</a>{% endif %}
+        </form>
+    {% endif %}
     <ul class="resultats" aria-label="Règles de surveillance">
         {% for regle in regles %}
             <li class="regle">
+                <form action="{{ url_for('regle', identifiant=regle.id) }}" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="active" value="{{ 0 if regle.active else 1 }}">
+                    {% set action = "Désactiver" if regle.active else "Activer" %}
+                    <button class="secondaire bouton-icone" type="submit" aria-label="{{ action }}" title="{{ action }}">
+                        <span class="{{ 'icone-pause' if regle.active else 'icone-lecture' }}" aria-hidden="true"></span>
+                    </button>
+                </form>
                 <div>
                     <strong>{{ regle.expression }}</strong>
                     <span class="meta">{{ "Toute la journée" if regle.debut == regle.fin else regle.debut ~ " à " ~ regle.fin }} · <span class="etat{% if regle.active %} actif{% endif %}">{{ "Active" if regle.active else "Inactive" }}</span></span>
                 </div>
-                <form action="{{ url_for('regle', identifiant=regle.id) }}" method="post">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="active" value="{{ 0 if regle.active else 1 }}">
-                    <button class="secondaire" type="submit">{{ "Désactiver" if regle.active else "Activer" }}</button>
-                </form>
+                <div class="actions-regle">
+                    <a class="bouton secondaire bouton-icone" href="{{ url_for('regle', identifiant=regle.id) }}"
+                       aria-label="Modifier" title="Modifier">
+                        <span class="icone-crayon" aria-hidden="true"></span>
+                    </a>
+                    <a class="bouton secondaire bouton-icone" href="{{ url_for('regle', identifiant=regle.id, action='supprimer') }}"
+                       aria-label="Supprimer" title="Supprimer">
+                        <span class="icone-poubelle" aria-hidden="true"></span>
+                    </a>
+                </div>
             </li>
         {% else %}
             <li class="vide">Aucune règle de surveillance.</li>

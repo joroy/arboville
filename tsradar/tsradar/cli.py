@@ -7,6 +7,7 @@ import sqlite3
 
 from .base import initialiser
 from .captures import importer_capture
+from .requetes311 import synchroniser_requetes
 from .sdrtrunk import dossier_enregistrements, lancer_sdrtrunk, profil_sdrtrunk
 
 
@@ -23,6 +24,9 @@ def main(argv=None):
     )
     commandes = cli.add_subparsers(dest="commande", required=True)
     commandes.add_parser("init", help="initialiser la base locale")
+    sync = commandes.add_parser("sync", help="synchroniser les sources de données")
+    sync.add_argument("--fichier", type=Path, help="CSV des requêtes 311 à utiliser à la place du portail")
+    commandes.add_parser("sync-daily", help="rattraper et actualiser les dernières requêtes 311")
     importer = commandes.add_parser("importer", help="importer un enregistrement terminé")
     importer.add_argument("audio", type=Path, help="fichier WAV, MP3 ou M4A")
     importer.add_argument("--source", required=True, help="nom de la source radio")
@@ -78,6 +82,11 @@ def main(argv=None):
         initialiser(args.base)
         if args.commande == "init":
             print(f"Base initialisée dans {args.base}")
+        if args.commande in {"sync", "sync-daily"}:
+            nombre = synchroniser_requetes(
+                args.base, fichier=getattr(args, "fichier", None), quotidien=args.commande == "sync-daily",
+            )
+            print(f"Requêtes 311 disponibles dans la base de TSRadar : {nombre}.")
         if args.commande == "importer":
             identifiant, creee = importer_capture(
                 args.base, args.audio, args.source, args.date, transcription=args.transcription,
@@ -89,7 +98,11 @@ def main(argv=None):
             from .web import creer_app
 
             hote = "0.0.0.0" if args.reseau_local else "127.0.0.1"
-            creer_app(args.base, reseau_local=args.reseau_local).run(host=hote, port=args.port)
+            app = creer_app(args.base, reseau_local=args.reseau_local)
+            app.run(
+                host=hote, port=args.port, debug=False, use_reloader=True,
+                extra_files=[Path(__file__).with_name("schema.sql")],
+            )
         if args.commande == "surveiller":
             from .surveillance import surveiller
 

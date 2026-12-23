@@ -23,8 +23,12 @@ Ces consignes s’appliquent aux changements dans `tsradar/`.
 - `diffusion.py` livre les notifications par webhook et vérifie les identifiants
   Broadcastify Calls. Le flux audio vers Broadcastify est géré par SDRTrunk.
 - `tsradar/web.py` expose les routes Flask. Les textes affichés reprennent
-  le vocabulaire du `README.md`. Le flux RSS reprend les notifications
-  enregistrées et identifie chaque correspondance par son identifiant propre.
+  le vocabulaire du `README.md`. `journal.py` rapproche les événements radio
+  et 311 par règle et par heure. Le flux RSS identifie chaque notification
+  radio par son identifiant propre.
+- `requetes311.py` synchronise les requêtes 311 et rapproche leur date de
+  création de l’horodatage des captures. Applique le filtre de dates dans
+  la requête au portail et publie chaque lot complet dans une transaction.
 
 ## Conventions de modification
 
@@ -54,6 +58,11 @@ Exécute les recettes depuis `tsradar/`.
 - `just deps-audio` ajoute le moteur local de transcription.
 - `just deps-sdrtrunk` installe SDRTrunk et son Java dans `data/outils/`.
 - `just init` initialise la base locale et peut être relancée.
+- `just sync` actualise le dernier mois de requêtes 311. Pour utiliser un CSV
+  local, indique son chemin avec `just sync --fichier`.
+- `just sync-daily` rattrape les jours manqués et relit les deux derniers
+  jours déjà couverts. `just installer-sync-systemd` installe la minuterie
+  utilisateur et `just list-systemd` affiche les prochaines échéances.
 - `just importer` importe un enregistrement terminé. Consulte
   `just importer --help` pour les paramètres.
 - `just sdrtrunk` lance SDRTrunk dans son profil TSRadar.
@@ -61,7 +70,8 @@ Exécute les recettes depuis `tsradar/`.
   configurés. Le profil CDN–NDG est dans `collecte.cdn-ndg.toml`.
 - `just surveiller` importe les enregistrements stabilisés selon les filtres.
 - `just broadcastify-verifier` vérifie les identifiants d’un nœud sans audio.
-- `just site` démarre l’aperçu sur toutes les interfaces IPv4, au port 5001.
+- `just site` démarre l’aperçu sur toutes les interfaces IPv4, au port 5001,
+  avec rechargement du code Python, du schéma SQLite et des gabarits.
 - `just lint` exécute Ruff sur le code Python et les tests.
 - `just test` exécute la suite pytest hors ligne.
 
@@ -72,3 +82,5 @@ Exécute les recettes depuis `tsradar/`.
   routes concernées après une modification de ces parcours.
 - Simule le moteur audio dans les tests. Garde la base, les enregistrements
   et tout téléchargement de modèle hors de la suite courante.
+- Vérifie le script d’installation avec ShellCheck et les unités avec
+  `systemd-analyze`.

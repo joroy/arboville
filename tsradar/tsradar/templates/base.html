@@ -6,6 +6,7 @@
     <title>{% block titre %}{% endblock %} · TSRadar</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='tsradar.css') }}">
     <link rel="alternate" type="application/rss+xml" title="Notifications · TSRadar" href="{{ url_for('notifications_rss') }}">
+    {% block scripts %}{% endblock %}
 </head>
 <body>
     <header>
@@ -15,14 +16,28 @@
                 TSRadar
             </a>
             <nav aria-label="Navigation principale">
-                {% for route, libelle in [('captures', 'Captures'), ('regles', 'Surveillance'), ('notifications', 'Notifications')] %}
-                    <a href="{{ url_for(route) }}"{% if request.endpoint == route or (route == 'captures' and request.endpoint == 'capture') %} aria-current="page"{% endif %}>{{ libelle }}</a>
+                {% for route, libelle in [('captures', 'Captures'), ('regles', 'Surveillance'), ('journal', 'Journal')] %}
+                    <a href="{{ url_for(route) }}"{% if request.endpoint == route or (route, request.endpoint) in [('captures', 'capture'), ('regles', 'regle')] %} aria-current="page"{% endif %}>{{ libelle }}</a>
                 {% endfor %}
+                <a class="lien-preferences" href="{{ url_for('preferences') }}" aria-label="Préférences" title="Préférences"{% if request.endpoint == 'preferences' %} aria-current="page"{% endif %}>
+                    <span class="icone-menu" aria-hidden="true"></span>
+                </a>
             </nav>
         </div>
     </header>
     <main class="cadre">
         {% block contenu %}{% endblock %}
     </main>
+    <footer class="cadre pied-page" aria-label="Attribution des données et code source">
+        <p>
+            <a href="https://donnees.montreal.ca/">Données ouvertes de Montréal</a>
+            · Requêtes 311 sous licence <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" rel="license">CC BY 4.0</a>
+            · Données filtrées sur un mois
+        </p>
+        <p>
+            <a href="https://github.com/joroy/arboville/tree/main/tsradar">Code source de TSRadar</a>
+            {% if version_git %}· Commit Git <code title="{{ version_git }}">{{ version_git[:8] }}</code>{% endif %}
+        </p>
+    </footer>
 </body>
 </html>

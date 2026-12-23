@@ -22,7 +22,7 @@ tsradar = "tsradar.cli:main"
 include = ["tsradar", "tsradar.*"]
 
 [tool.setuptools.package-data]
-tsradar = ["schema.sql", "static/*.css", "templates/*.html"]
+tsradar = ["schema.sql", "static/*.css", "static/*.js", "templates/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

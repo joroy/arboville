@@ -210,6 +210,8 @@ def test_import_automatique_et_livraison_a_la_relance(collecte, monkeypatch):
         assert db.execute("SELECT count(*) FROM captures").fetchone()[0] == 1
         assert db.execute("SELECT count(*) FROM notifications").fetchone()[0] == 1
         assert db.execute("SELECT envoyee_utc FROM livraisons_webhook").fetchone()[0] is None
+        db.execute("UPDATE regles SET expression = 'Autre expression'")
+        db.execute("DELETE FROM regles")
         db.execute("UPDATE livraisons_webhook SET prochain_essai = 0")
     echec = False
     main(args)

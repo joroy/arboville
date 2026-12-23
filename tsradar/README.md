@@ -23,7 +23,8 @@ TSRadar traite les enregistrements terminés, sur demande ou en surveillant le d
 ### Recherche et surveillance
 
 - **Disponible** — Rechercher les transcriptions avec SQLite FTS5, filtrer par source et par date, puis écouter l’enregistrement depuis sa fiche. [SQLite FTS5](https://www.sqlite.org/fts5.html)
-- **Disponible** — Gérer des règles de surveillance et consulter les correspondances dans le journal des notifications. Une règle porte sur un mot clé ou une expression, avec une plage horaire quotidienne.
+- **Disponible** — Gérer des règles de surveillance et retrouver dans le **Journal** les événements radio et 311 qui y correspondent. Une règle porte sur un mot clé ou une expression, avec une plage horaire quotidienne.
+- **Préliminaire** — Rapprocher une capture de la requête 311 la plus proche selon l’heure de création et un intervalle réglable.
 - **Préliminaire** — Surveiller le dossier en continu et transmettre les nouvelles notifications à un webhook HTTP facultatif, avec reprise après un échec d’envoi.
 
 ### Broadcastify Calls
@@ -56,6 +57,21 @@ just importer "/chemin/vers/capture.wav" --source "Élagage" --date "2026-12-18T
 `just importer` utilise le français par défaut. Passe `--langue en` pour l’anglais ou `--langue auto` pour détecter la langue. Pour utiliser un fichier texte déjà préparé, ajoute `--transcription "/chemin/vers/capture.txt"`. Ce parcours fonctionne après `just deps`.
 
 La base conserve l’audio, son empreinte SHA-256, la source, l’heure UTC et la transcription. Relancer le même import avec la même source, le même instant et le même audio renvoie l’identifiant existant. Un autre instant ou une autre source crée une nouvelle capture. Le contenu audio identique est stocké une seule fois. La base locale contient les enregistrements et les transcriptions à conserver.
+
+### Sources de données
+
+Lance `just sync` pour synchroniser les requêtes 311 de la Ville de Montréal. Le portail filtre le jeu de données sur `DDS_DATE_CREATION` avant le transfert. TSRadar conserve dans SQLite les requêtes créées depuis la date montréalaise moins un mois civil, jusqu’à aujourd’hui inclus. Une synchronisation remplace le lot précédent après lecture complète et conserve les captures existantes. Pour utiliser un CSV déjà téléchargé, lance `just sync --fichier /chemin/requetes311.csv`. TSRadar applique le même filtre en lisant le fichier ligne par ligne. [Documentation des requêtes 311](https://www.donneesquebec.ca/recherche/dataset/vmtl-requete-311) · [CSV municipal](https://donnees.montreal.ca/dataset/5866f832-676d-4b07-be6a-e99c21eb17e4/resource/2cfa0e06-9be4-49a6-b7f1-ee9f2363a872/download/requetes311.csv)
+
+`just sync-daily` initialise la base au premier passage ou reprend les jours manqués et relit les deux derniers jours déjà couverts, pour récupérer les publications tardives. Il remplace ces journées en une transaction et retire les requêtes qui dépassent la fenêtre d’un mois. Quand la publication municipale est identique, il réutilise les données locales. Utilise `just sync` pour actualiser le mois complet et récupérer d’éventuelles corrections antérieures aux jours repris.
+
+### Synchronisation automatique avec systemd
+
+Depuis `tsradar/`, après `just deps`, installe la minuterie du compte utilisateur avec `just installer-sync-systemd`. Elle lance `just sync-daily` chaque jour à **6 h, heure de Montréal**, et rattrape une échéance manquée au démarrage du gestionnaire utilisateur. Relance l’installation si tu déplaces le dépôt ou modifies les unités. Pour que le gestionnaire démarre à l’amorçage même sans session ouverte, utilise `loginctl enable-linger "$USER"`. [Minuteries systemd](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html#Persistent=) · [Gestionnaire utilisateur](https://www.freedesktop.org/software/systemd/man/latest/loginctl.html#enable-linger%20%5BUSER%E2%80%A6%5D)
+
+```sh
+just list-systemd
+journalctl --user -u tsradar-sync-daily.service
+```
 
 ### SDRTrunk et clés RTL-SDR
 
@@ -134,11 +150,29 @@ just site
 
 `just site` lance l’aperçu sur `0.0.0.0:5001`. Ouvre `http://127.0.0.1:5001/` sur la machine qui héberge l’aperçu. Depuis un autre appareil du réseau local, utilise l’adresse IPv4 du serveur, par exemple `http://192.168.1.42:5001/`. Pour changer le port, lance `just site 8080`.
 
+Le serveur redémarre automatiquement quand le code Python ou le schéma SQLite change. Les gabarits et les feuilles de style sont actualisés au prochain chargement de la page. [Rechargement de l’aperçu Flask](https://werkzeug.palletsprojects.com/en/stable/serving/#werkzeug.serving.run_simple)
+
 Dans **Captures**, une recherche comme `branche chene` retrouve les transcriptions qui contiennent les deux mots, quels que soient leur casse, leurs accents et leur ordre. Le filtre de dates inclut les deux jours saisis selon le calendrier de Montréal. Ouvre une fiche pour lire la transcription et écouter l’audio.
 
-Dans **Surveillance**, ajoute un mot clé ou une expression. Une expression comme `branche cassée` exige les deux mots consécutifs. La plage utilise l’heure de Montréal, avec le début inclus et la fin exclue. Une plage de 22 h à 6 h traverse minuit, et deux heures identiques couvrent la journée entière. Les boutons **Activer** et **Désactiver** s’appliquent aux futurs imports.
+La fiche propose la requête 311 dont la date de création est la plus proche de l’horodatage de la capture. TSRadar interprète les dates municipales sans décalage dans le fuseau de Montréal et compare les instants en UTC. Si deux requêtes sont à égale distance de part et d’autre de la capture, celle d’avant est proposée. L’icône à trois lignes dans l’en-tête ouvre les **Préférences**. Règle l’intervalle de recherche en minutes avant et après la capture. La valeur par défaut est ±15 minutes. Le navigateur conserve ce réglage.
 
-Dans **Notifications**, les 50 dernières correspondances donnent accès aux captures. À l’import, une règle active produit une seule notification si l’heure de début de la capture est dans sa plage et si la transcription contient l’expression. La relance d’un import conserve les notifications déjà enregistrées.
+Les **Préférences** permettent aussi de choisir un arrondissement préféré, enregistré dans le navigateur. Il devient le filtre **Arrondissement** par défaut dans le Journal. Sélectionne **Tous les arrondissements** pour revoir l’ensemble des résultats, y compris les captures radio sans arrondissement. [Arrondissements de Montréal](https://montreal.ca/arrondissements)
+
+Dans **Surveillance**, ajoute un mot clé ou une expression. Une expression comme `branche cassée` exige les deux mots consécutifs. La plage utilise l’heure de Montréal, avec le début inclus et la fin exclue. Une plage de 22 h à 6 h traverse minuit, et deux heures identiques couvrent la journée entière.
+
+Le crayon permet de modifier l’expression ou les heures. La poubelle ouvre la confirmation de suppression. Le triangle active la règle et les deux barres la désactivent. Ces changements s’appliquent aux futurs imports. Les notifications déjà créées conservent leur expression d’origine.
+
+Le **Journal**, à l’adresse `/journal`, affiche par défaut les événements correspondant aux règles de surveillance. Le sélecteur **Règle de surveillance** permet de choisir une expression. L’interrupteur **Filtres de surveillance** bascule entre les correspondances et l’ensemble des requêtes 311 synchronisées. Il règle l’affichage du Journal.
+
+Les colonnes **Adresse** et **Code postal** reprennent la rue, les intersections et le code publiés avec la requête 311, lorsqu’ils sont disponibles. Clique sur le code postal pour le chercher dans Google Maps. [Champs des requêtes 311](https://www.donneesquebec.ca/recherche/dataset/vmtl-requete-311)
+
+Le formulaire **Filtres par colonne** combine le type, les dates de Montréal, le libellé de l’événement, le numéro 311, l’adresse, le code postal, l’arrondissement et le statut. Il fonctionne aussi dans la vue 311 seule. Une plage de dates inclut les deux jours saisis. Pour une ligne **Fusion**, la plage utilise l’heure de la capture, affichée avec celle de la requête. Clique sur un en-tête muni de flèches pour trier le résultat, puis utilise les numéros de page ou **Page précédente** et **Page suivante** pour le parcourir.
+
+- **311** désigne une requête affichée seule. Dans la vue filtrée, sa nature ou son sujet et son heure de création correspondent à une règle active.
+- **Radio** indique qu’une règle a déclenché une notification lors de l’import de la capture. Clique sur la communication pour écouter l’enregistrement et lire la transcription.
+- **Fusion** regroupe une capture et la requête 311 la plus proche qui correspond à la même règle, dans l’intervalle défini dans **Préférences**. Une requête rapprochée apparaît avec les communications associées. Sur la fiche d’une capture, le rapprochement horaire peut aussi proposer une requête indépendamment des règles.
+
+La relance d’un import conserve les notifications déjà enregistrées. Le Journal applique les règles actives aux requêtes 311 disponibles au moment de la consultation.
 
 Le bouton **Flux RSS** ouvre le flux des 50 notifications les plus récemment créées. Ajoute son adresse à un lecteur RSS qui peut joindre l’aperçu. Avec l’adresse par défaut, utilise `http://127.0.0.1:5001/notifications/rss` dans un lecteur sur la même machine. Chaque entrée indique la règle, la source et l’heure de la capture et donne accès à sa fiche.
 
@@ -148,9 +182,11 @@ Le bouton **Flux RSS** ouvre le flux des 50 notifications les plus récemment cr
 | `GET /captures/<id>` | Fiche de la capture |
 | `GET /captures/<id>/audio` | Enregistrement audio |
 | `GET /regles` · `POST /regles` | Consultation et ajout des règles |
-| `POST /regles/<id>` | Activation ou désactivation d’une règle |
-| `GET /notifications` | Journal des notifications |
+| `GET /regles/<id>` · `POST /regles/<id>` | Modification, activation, désactivation ou suppression d’une règle |
+| `GET /journal` | Journal des événements correspondant aux règles de surveillance |
+| `GET /notifications` | Redirection vers le Journal |
 | `GET /notifications/rss` | Flux RSS 2.0 des notifications |
+| `GET /preferences` · `POST /preferences` | Consultation et enregistrement de l’arrondissement préféré et de l’intervalle 311 |
 
 ### Tests
 
