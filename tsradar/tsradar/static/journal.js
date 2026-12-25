@@ -18,7 +18,12 @@ async function actualiserJournal(url, action, ajouterHistorique = true, paginati
             throw new Error("Le Journal est absent de la réponse.");
         }
         controle.signal.throwIfAborted();
+        const defilement = vue.querySelector(".panneau-tableau")?.scrollLeft ?? 0;
         vue.replaceWith(resultat);
+        const tableau = resultat.querySelector(".panneau-tableau");
+        if (tableau) {
+            tableau.scrollLeft = defilement;
+        }
         if (ajouterHistorique) {
             history.pushState(null, "", reponse.url);
         }

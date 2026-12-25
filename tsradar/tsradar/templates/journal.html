@@ -11,15 +11,13 @@
         <input type="hidden" name="{{ cle }}" value="{{ valeur }}">
     {% endfor %}
 {% endmacro %}
-{% macro choix_colonne(champ, libelle, choix, vide="Tous") %}
-    <label>{{ libelle }}
-        <select name="{{ champ }}">
-            <option value="">{{ vide }}</option>
-            {% for valeur in choix %}
-                <option value="{{ valeur }}"{% if valeur == colonnes_filtrees[champ] %} selected{% endif %}>{{ valeur }}</option>
-            {% endfor %}
-        </select>
-    </label>
+{% macro choix_colonne(champ, libelle, choix) %}
+    <select name="{{ champ }}" aria-label="{{ libelle }}">
+        <option value="">Tous</option>
+        {% for valeur in choix %}
+            <option value="{{ valeur }}"{% if valeur == colonnes_filtrees[champ] %} selected{% endif %}>{{ valeur }}</option>
+        {% endfor %}
+    </select>
 {% endmacro %}
 {% block contenu %}
     <div class="haut-page">
@@ -55,28 +53,17 @@
             </form>
             {% if toutes_311 %}<p class="aide meta">Toutes les requêtes 311</p>{% endif %}
         </div>
-        <form class="filtres filtres-colonnes-journal" action="{{ url_for('journal') }}" method="get"
+        <form action="{{ url_for('journal') }}" method="get"
               data-journal-action="colonnes" aria-label="Filtres par colonne">
             {{ parametres_caches(champs_filtrables) }}
-            {% if not toutes_311 %}{{ choix_colonne("type", "Type", types) }}{% endif %}
-            <label>Du <input type="date" name="du" value="{{ colonnes_filtrees.du }}"></label>
-            <label>Au <input type="date" name="au" value="{{ colonnes_filtrees.au }}"></label>
-            <label>Événement <input type="search" name="evenement" value="{{ colonnes_filtrees.evenement }}"></label>
-            <label>Nº 311 <input type="search" name="numero" value="{{ colonnes_filtrees.numero }}"></label>
-            <label>Adresse <input type="search" name="adresse" value="{{ colonnes_filtrees.adresse }}"></label>
-            <label>Code postal <input type="search" name="code_postal" value="{{ colonnes_filtrees.code_postal }}"></label>
-            {{ choix_colonne("arrondissement", "Arrondissement", arrondissements, "Tous les arrondissements") }}
-            {{ choix_colonne("statut", "Statut 311", statuts, "Tous les statuts") }}
-            <div class="actions-regle aide">
+            <div class="actions-regle actions-filtres-journal">
                 <button type="submit">Filtrer les colonnes</button>
                 {% if colonnes_filtrees.values() | select | list %}
                     <a class="bouton secondaire" data-journal-action="effacer-colonnes"
                        href="{{ url_for('journal', regle=vue.regle, toutes_311=vue.toutes_311, tri=vue.tri, sens=vue.sens, arrondissement='') }}">Effacer les filtres de colonnes</a>
                 {% endif %}
             </div>
-        </form>
-        <div id="resultats-journal" tabindex="-1">
-            {% if occurrences %}
+            <div id="resultats-journal" tabindex="-1">
                 <div class="panneau panneau-tableau" role="region" aria-label="Tableau du Journal" tabindex="0">
                     <table class="tableau tableau-journal" aria-label="{{ 'Requêtes 311' if toutes_311 else 'Événements du Journal' }}">
                         <thead>
@@ -90,6 +77,26 @@
                                     </th>
                                 {% endfor %}
                                 {% if not toutes_311 %}<th scope="col">Règles</th>{% endif %}
+                            </tr>
+                            {% set listes = {'type': types, 'arrondissement': arrondissements, 'statut': statuts} %}
+                            <tr class="filtres-colonnes-journal">
+                                {% for champ, libelle in colonnes.items() %}
+                                    <td>
+                                        {% if champ == 'date' %}
+                                            <div class="filtres-dates-journal">
+                                                <label>Du <input type="date" name="du" value="{{ colonnes_filtrees.du }}"></label>
+                                                <label>Au <input type="date" name="au" value="{{ colonnes_filtrees.au }}"></label>
+                                            </div>
+                                        {% elif champ in listes %}
+                                            {% if champ != 'type' or not toutes_311 %}
+                                                {{ choix_colonne(champ, libelle, listes[champ]) }}
+                                            {% endif %}
+                                        {% else %}
+                                            <input type="search" name="{{ champ }}" aria-label="{{ libelle }}" value="{{ colonnes_filtrees[champ] }}">
+                                        {% endif %}
+                                    </td>
+                                {% endfor %}
+                                {% if not toutes_311 %}<td></td>{% endif %}
                             </tr>
                         </thead>
                         <tbody>
@@ -136,28 +143,30 @@
                         </tbody>
                     </table>
                 </div>
-                <p class="meta compte-journal">Page {{ page }} sur {{ pages }} · {{ total }} {{ "événement" if total == 1 else "événements" }}</p>
-                {% if pages > 1 %}
-                    {% set debut = [1, page - 1] | max %}
-                    {% set fin = [pages, page + 1] | min %}
-                    <nav class="pagination" aria-label="Pagination du Journal">
-                        {% if page > 1 %}{{ lien_page(page - 1, "Page précédente", "precedente") }}{% endif %}
-                        {% if debut > 1 %}{{ lien_page(1, 1, "premiere") }}{% endif %}
-                        {% if debut > 2 %}<span aria-hidden="true">…</span>{% endif %}
-                        {% for numero in range(debut, fin + 1) %}
-                            {% if numero == page %}<span aria-current="page">{{ numero }}</span>
-                            {% else %}{{ lien_page(numero, numero, "page-" ~ numero) }}{% endif %}
-                        {% endfor %}
-                        {% if fin < pages - 1 %}<span aria-hidden="true">…</span>{% endif %}
-                        {% if fin < pages %}{{ lien_page(pages, pages, "derniere") }}{% endif %}
-                        {% if page < pages %}{{ lien_page(page + 1, "Page suivante", "suivante") }}{% endif %}
-                    </nav>
+                {% if occurrences %}
+                    <p class="meta compte-journal">Page {{ page }} sur {{ pages }} · {{ total }} {{ "événement" if total == 1 else "événements" }}</p>
+                    {% if pages > 1 %}
+                        {% set debut = [1, page - 1] | max %}
+                        {% set fin = [pages, page + 1] | min %}
+                        <nav class="pagination" aria-label="Pagination du Journal">
+                            {% if page > 1 %}{{ lien_page(page - 1, "Page précédente", "precedente") }}{% endif %}
+                            {% if debut > 1 %}{{ lien_page(1, 1, "premiere") }}{% endif %}
+                            {% if debut > 2 %}<span aria-hidden="true">…</span>{% endif %}
+                            {% for numero in range(debut, fin + 1) %}
+                                {% if numero == page %}<span aria-current="page">{{ numero }}</span>
+                                {% else %}{{ lien_page(numero, numero, "page-" ~ numero) }}{% endif %}
+                            {% endfor %}
+                            {% if fin < pages - 1 %}<span aria-hidden="true">…</span>{% endif %}
+                            {% if fin < pages %}{{ lien_page(pages, pages, "derniere") }}{% endif %}
+                            {% if page < pages %}{{ lien_page(page + 1, "Page suivante", "suivante") }}{% endif %}
+                        </nav>
+                    {% endif %}
+                {% elif erreur %}
+                    <p class="panneau erreur" role="alert">{{ erreur }}</p>
+                {% else %}
+                    <p class="panneau meta">Aucun événement à afficher.</p>
                 {% endif %}
-            {% elif erreur %}
-                <p class="panneau erreur" role="alert">{{ erreur }}</p>
-            {% else %}
-                <p class="panneau meta">Aucun événement à afficher.</p>
-            {% endif %}
-        </div>
+            </div>
+        </form>
     </div>
 {% endblock %}

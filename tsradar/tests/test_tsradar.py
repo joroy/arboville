@@ -394,6 +394,13 @@ def test_journal_combine_les_filtres_de_colonnes(jeu, monkeypatch, toutes_311):
     suivante = re.search(r'href="([^"]+)" data-journal-action="suivante"', page.text)[1].replace("&amp;", "&")
     assert "arrondissement=Verdun" in suivante and "evenement=elagage" in suivante
     assert "<td>301</td>" in client.get(suivante).text
+    vide = client.get("/journal", query_string=dict(parametres, evenement="sans correspondance")).text
+    assert "Aucun événement à afficher." in vide
+    entete = re.search(r"<thead>(.*?)</thead>", vide, re.S)[1]
+    filtres = re.search(r'<tr class="filtres-colonnes-journal">(.*?)</tr>', entete, re.S)[1]
+    assert filtres.count("<td>") == entete.count('scope="col"')
+    champs = ["du", "au", "evenement", "numero", "adresse", "code_postal", "arrondissement", "statut"]
+    assert re.findall(r'name="([^"]+)"', filtres) == (champs if toutes_311 else ["type", *champs])
     assert client.get("/journal?du=2026-07-04&au=2026-07-03").status_code == 400
 
 

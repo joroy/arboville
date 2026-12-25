@@ -387,10 +387,7 @@ button.secondaire:hover, .bouton.secondaire:hover { background: var(--survol); b
 .panneau { min-width: 0; padding: 1.15rem; }
 .panneau-tableau { padding: 0; overflow-x: auto; }
 .filtres-journal { display: flex; flex-wrap: wrap; margin-bottom: 1.1rem; }
-.filtres.filtres-colonnes-journal {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
-    margin-bottom: 1.1rem;
-}
+.actions-filtres-journal { margin-bottom: .65rem; }
 .filtre-regle-journal { display: flex; flex: 1 1 18rem; max-width: 26rem; align-items: end; gap: .65rem; }
 .filtre-regle-journal label { flex: 1; }
 .interrupteur-journal { display: inline-flex; align-items: center; gap: .55rem; text-align: left; }
@@ -415,17 +412,24 @@ button.secondaire:hover, .bouton.secondaire:hover { background: var(--survol); b
 .interrupteur-journal[aria-checked="true"] .icone-interrupteur::after { left: 1.05rem; background: var(--jaune); }
 .tableau { width: 100%; border-collapse: collapse; text-align: left; }
 .tableau-journal { min-width: 70rem; table-layout: fixed; }
-.colonne-type { width: 4.5rem; }
+.colonne-type { width: 5.5rem; }
 .colonne-date { width: 12.3rem; }
-.colonne-evenement, .colonne-adresse { width: 16%; }
+.colonne-evenement, .colonne-adresse { width: 12%; }
 .colonne-numero { width: 6.4rem; }
 .colonne-code_postal { width: 7.6rem; }
+.colonne-arrondissement { width: 9rem; }
+.colonne-statut { width: 7rem; }
 .tableau th, .tableau td { padding: .85rem 1rem; vertical-align: top; overflow-wrap: anywhere; }
 .tableau th { background: var(--barre); color: var(--attenue); font-size: .87rem; }
 .tableau-journal th a { color: inherit; text-decoration: none; }
 .tableau-journal th a:hover, .tableau-journal th[aria-sort] a { color: var(--jaune-clair); }
 .tableau td, .tableau th[scope="row"] { border-top: 1px solid var(--trait); }
 .tableau time { font-variant-numeric: tabular-nums; }
+.tableau-journal :is(th, td) { padding-inline: .65rem; }
+.tableau-journal .filtres-colonnes-journal td { padding-block: .45rem; background: var(--barre); }
+.filtres-colonnes-journal :is(input, select) { min-height: 2.1rem; padding: .3rem .35rem; font-size: .86rem; }
+.filtres-dates-journal { display: grid; gap: .25rem; }
+.filtres-dates-journal label { grid-template-columns: 1.2rem minmax(0, 1fr); align-items: center; }
 .panneau-sources { width: fit-content; max-width: 100%; }
 .panneau-sources .tableau { line-height: 1.35; }
 .panneau-sources .tableau :is(th, td) { padding: .4rem .5rem; }

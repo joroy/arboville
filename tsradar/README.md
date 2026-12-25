@@ -156,7 +156,7 @@ Dans **Captures**, une recherche comme `branche chene` retrouve les transcriptio
 
 La fiche propose la requête 311 dont la date de création est la plus proche de l’horodatage de la capture. TSRadar interprète les dates municipales sans décalage dans le fuseau de Montréal et compare les instants en UTC. Si deux requêtes sont à égale distance de part et d’autre de la capture, celle d’avant est proposée. Dans le menu à trois lignes de l’en-tête, ouvre les **Préférences** pour régler l’intervalle de recherche en minutes avant et après la capture. La valeur par défaut est ±15 minutes. Le navigateur conserve ce réglage. Le même menu donne accès à **À propos**, qui présente le projet, ses données et son code source.
 
-Les **Préférences** permettent aussi de choisir un arrondissement préféré, enregistré dans le navigateur. Il devient le filtre **Arrondissement** par défaut dans le Journal. Sélectionne **Tous les arrondissements** pour revoir l’ensemble des résultats, y compris les captures radio sans arrondissement. [Arrondissements de Montréal](https://montreal.ca/arrondissements)
+Les **Préférences** permettent aussi de choisir un arrondissement préféré, enregistré dans le navigateur. Il devient le filtre **Arrondissement** par défaut dans le Journal. Sélectionne **Tous** dans cette colonne pour revoir l’ensemble des résultats, y compris les captures radio sans arrondissement. [Arrondissements de Montréal](https://montreal.ca/arrondissements)
 
 Dans **Surveillance**, ajoute un mot clé ou une expression. Une expression comme `branche cassée` exige les deux mots consécutifs. La plage utilise l’heure de Montréal, avec le début inclus et la fin exclue. Une plage de 22 h à 6 h traverse minuit, et deux heures identiques couvrent la journée entière.
 
@@ -166,7 +166,7 @@ Le **Journal**, à l’adresse `/journal`, affiche par défaut les événements 
 
 Les colonnes **Adresse** et **Code postal** reprennent la rue, les intersections et le code publiés avec la requête 311, lorsqu’ils sont disponibles. Clique sur le code postal pour le chercher dans Google Maps. [Champs des requêtes 311](https://www.donneesquebec.ca/recherche/dataset/vmtl-requete-311)
 
-Le formulaire **Filtres par colonne** combine le type, les dates de Montréal, le libellé de l’événement, le numéro 311, l’adresse, le code postal, l’arrondissement et le statut. Il fonctionne aussi dans la vue 311 seule. Une plage de dates inclut les deux jours saisis. Pour une ligne **Fusion**, la plage utilise l’heure de la capture, affichée avec celle de la requête. Clique sur un en-tête muni de flèches pour trier le résultat, puis utilise les numéros de page ou **Page précédente** et **Page suivante** pour le parcourir.
+Les **Filtres par colonne** se trouvent sous les en-têtes du tableau. Remplis les champs, puis clique sur **Filtrer les colonnes**. Les filtres fonctionnent aussi dans la vue 311 seule. Une plage de dates inclut les deux jours saisis. Pour une ligne **Fusion**, la plage utilise l’heure de la capture, affichée avec celle de la requête. Clique sur un en-tête muni de flèches pour trier le résultat, puis utilise les numéros de page ou **Page précédente** et **Page suivante** pour le parcourir.
 
 - **311** désigne une requête affichée seule. Dans la vue filtrée, sa nature ou son sujet et son heure de création correspondent à une règle active.
 - **Radio** indique qu’une règle a déclenché une notification lors de l’import de la capture. Clique sur la communication pour écouter l’enregistrement et lire la transcription.
