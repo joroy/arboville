@@ -1000,14 +1000,29 @@ def test_suggestion_adresse_sur_mobile(page):
     expect(page.get_by_role("link", name="14 rue de l'Église")).to_be_visible()
 
 
-@pytest.mark.parametrize("largeur", (390, 1280))
-def test_pied_de_page_centre(page, largeur):
+@pytest.mark.parametrize(("largeur", "une_ligne"), ((390, False), (1280, True)), ids=("mobile", "ordinateur"))
+def test_pied_de_page_compact_et_centre(page, largeur, une_ligne):
     page.set_viewport_size({"width": largeur, "height": 860})
     page.goto("/infoarbo/")
-    pied = page.get_by_role("contentinfo", name="Attribution des données")
-    attribution = pied.get_by_text("Licence CC BY-NC-SA 4.0")
+    pied = page.get_by_role("contentinfo", name="Données et code source")
+    attribution, liens = pied.locator("p").all()
     expect(attribution).to_have_css("text-align", "center")
+    expect(liens.get_by_role("link", name="Catalogue en JSON")).to_be_visible()
+    expect(liens.get_by_role("link", name="sur GitHub")).to_be_visible()
 
-    for element in (pied, attribution, pied.get_by_role("link", name="Catalogue en JSON")):
-        position = element.bounding_box()
-        assert position["x"] + position["width"] / 2 == pytest.approx(largeur / 2, abs=1)
+    position = pied.bounding_box()
+    assert position["x"] + position["width"] / 2 == pytest.approx(largeur / 2, abs=1)
+    assert position["height"] <= (56 if une_ligne else 81)
+    credit, raccourcis = (element.bounding_box() for element in (attribution, liens))
+    if une_ligne:
+        assert credit["y"] + credit["height"] / 2 == pytest.approx(raccourcis["y"] + raccourcis["height"] / 2, abs=1)
+        assert (credit["x"] + raccourcis["x"] + raccourcis["width"]) / 2 == pytest.approx(largeur / 2, abs=1)
+    else:
+        assert credit["y"] < raccourcis["y"]
+        for element in (credit, raccourcis):
+            assert element["x"] + element["width"] / 2 == pytest.approx(largeur / 2, abs=1)
+
+    mises_a_jour = liens.get_by_role("link", name="Mises à jour des données")
+    mises_a_jour.click()
+    expect(page.get_by_role("heading", name="Mises à jour des données")).to_be_visible()
+    expect(mises_a_jour).to_have_attribute("aria-current", "page")

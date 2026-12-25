@@ -115,7 +115,7 @@ def test_accueil_et_catalogue_des_artefacts(portail):
         assert reponse.headers["X-Content-Type-Options"] == "nosniff"
 
 
-@pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/preferences"))
+@pytest.mark.parametrize("chemin", ("/infoarbo/", "/infoarbo/terrain", "/infoarbo/preferences", "/infoarbo/mises-a-jour"))
 def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chemin):
     version = "a1b2c3d4" * 5
     monkeypatch.setenv("INFOARBO_VERSION", version)
@@ -127,11 +127,17 @@ def test_attribution_et_version_dans_le_pied_de_page(tmp_path, monkeypatch, chem
     page = reponse.get_data(as_text=True)
     entete = page.split("</header>", 1)[0]
     assert "donnees.montreal.ca" not in entete
+    assert 'href="/infoarbo/mises-a-jour"' not in entete
     pied = page.split("</main>", 1)[1]
-    assert 'aria-label="Attribution des données"' in pied
-    assert '<a href="https://donnees.montreal.ca">Données ouvertes de Montréal</a> · Licence CC BY-NC-SA 4.0' in pied
+    assert 'aria-label="Données et code source"' in pied
+    assert 'href="https://donnees.montreal.ca/">Données ouvertes de Montréal</a>' in pied
+    assert 'href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.fr" rel="license">CC BY-NC-SA 4.0' in pied
     assert "Bâtiments municipaux" not in pied
-    assert f'Commit Git <code title="{version}">{version[:8]}</code>' in pied
+    assert f'href="https://github.com/joroy/arboville/commit/{version}"' in pied
+    assert f'title="Commit {version}"' in pied
+    assert f'<code>{version[:8]}</code>' in pied
+    assert 'href="/infoarbo/mises-a-jour" aria-label="Mises à jour des données"' in pied
+    assert ('aria-current="page"' in pied) == (chemin == "/infoarbo/mises-a-jour")
     assert ('href="/infoarbo/catalogue.json">Catalogue en JSON</a>' in pied) == (chemin == "/infoarbo/")
 
 
@@ -150,8 +156,8 @@ def test_gabarit_herite_du_theme_actif():
     page = app.test_client().get("/infoarbo/").get_data(as_text=True)
     for texte in ("/theme.css", "/infoarbo/assets/infoarbo.css", "Navigation du thème",
                    'href="/infoarbo/preferences">Préférences', 'href="/infoarbo/a-propos">À propos',
-                   'href="/infoarbo/mises-a-jour">Mises à jour des données',
-                   "Les arbres publics de Montréal", "Licence CC BY-NC-SA 4.0", "Pied de page du thème"):
+                   'href="/infoarbo/mises-a-jour" aria-label="Mises à jour des données"',
+                   "Les arbres publics de Montréal", 'rel="license">CC BY-NC-SA 4.0', "Pied de page du thème"):
         assert texte in page
 
 

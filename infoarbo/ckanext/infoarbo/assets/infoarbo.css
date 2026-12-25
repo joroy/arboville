@@ -300,17 +300,44 @@
 }
 
 .ia-pied {
-    display: grid;
-    justify-items: center;
-    gap: 0.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 0.65rem;
     border-top: 1px solid var(--ia-bordure);
-    padding-block: 1rem 2rem;
+    padding-block: 0.4rem 0.65rem;
     color: var(--ia-neutre);
     text-align: center;
+    font-size: 0.87rem;
 }
 
 .ia-pied p {
     margin: 0;
+}
+
+.ia-pied-liens {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
+}
+
+.ia-pied-liens a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    padding-inline: 0.45rem;
+    border-radius: 0.35rem;
+    text-decoration: none;
+}
+
+.ia-pied-liens a:is(:hover, [aria-current="page"]) {
+    background: var(--ia-fond);
 }
 
 .ia :is(.ia-pied, .ia-detail) code {
