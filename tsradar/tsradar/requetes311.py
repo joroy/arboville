@@ -132,13 +132,19 @@ def minuit_utc(jour):
     return datetime.combine(jour, time.min, MONTREAL).astimezone(UTC).isoformat(timespec="microseconds")
 
 
-def elaguer_lot_311(db, precedent, debut):
-    if precedent["debut"] < debut.isoformat():
-        with db:
-            db.execute("BEGIN IMMEDIATE")
-            if actualisation_311(db) == precedent:
-                db.execute("DELETE FROM requetes_311 WHERE creation_utc < ?", (minuit_utc(debut),))
-                db.execute("UPDATE sources_sync SET debut = ? WHERE nom = 'requetes311'", (debut.isoformat(),))
+def verifier_lot_311(db, version, date_sync, debut=None):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        courant = actualisation_311(db)
+        if not courant or courant["version"] != version or courant["synchronisee_utc"] > date_sync:
+            return
+        if debut is not None and courant["debut"] < debut.isoformat():
+            db.execute("DELETE FROM requetes_311 WHERE creation_utc < ?", (minuit_utc(debut),))
+            db.execute("UPDATE sources_sync SET debut = ? WHERE nom = 'requetes311'", (debut.isoformat(),))
+        db.execute("""
+            UPDATE sources_sync SET verifiee_utc = ?
+            WHERE nom = 'requetes311' AND (verifiee_utc IS NULL OR verifiee_utc < ?)
+        """, (date_sync, date_sync))
 
 
 def synchroniser_requetes(base, *, fichier=None, quotidien=False, maintenant=None):
@@ -154,10 +160,9 @@ def synchroniser_requetes(base, *, fichier=None, quotidien=False, maintenant=Non
         if precedent and precedent["synchronisee_utc"] > date_sync:
             return nombre_requetes(db)
         if version and precedent and version == precedent["version"]:
-            if quotidien:
-                elaguer_lot_311(db, precedent, debut)
-                return nombre_requetes(db)
-            if precedent["complet"] and periode == (precedent["debut"], precedent["fin"]):
+            periode_complete = precedent["complet"] and periode == (precedent["debut"], precedent["fin"])
+            if quotidien or periode_complete:
+                verifier_lot_311(db, version, date_sync, debut if quotidien else None)
                 return nombre_requetes(db)
 
         debut_collecte = debut
@@ -188,11 +193,12 @@ def synchroniser_requetes(base, *, fichier=None, quotidien=False, maintenant=Non
                     )
                 db.execute(f"INSERT INTO requetes_311 ({colonnes}) SELECT {colonnes} FROM import_311 ORDER BY rowid")
                 db.execute("""
-                    INSERT INTO sources_sync (nom, version, debut, fin, synchronisee_utc, complet)
-                    VALUES ('requetes311', ?, ?, ?, ?, ?)
+                    INSERT INTO sources_sync (nom, version, debut, fin, synchronisee_utc, verifiee_utc, complet)
+                    VALUES ('requetes311', ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(nom) DO UPDATE SET version = excluded.version, debut = excluded.debut,
-                        fin = excluded.fin, synchronisee_utc = excluded.synchronisee_utc, complet = excluded.complet
-                """, (version, *periode, date_sync, complet))
+                        fin = excluded.fin, synchronisee_utc = excluded.synchronisee_utc, complet = excluded.complet,
+                        verifiee_utc = max(COALESCE(sources_sync.verifiee_utc, ''), excluded.verifiee_utc)
+                """, (version, *periode, date_sync, date_sync, complet))
         return nombre_requetes(db)
 
 

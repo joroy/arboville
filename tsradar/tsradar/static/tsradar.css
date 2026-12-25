@@ -90,19 +90,43 @@ header { background: var(--barre); border-bottom: 1px solid var(--trait); }
     text-decoration: none;
 }
 
-.entete nav a:hover { background: var(--survol); color: var(--texte); }
+.entete nav a:hover, .menu-entete summary:hover, .menu-entete[open] summary {
+    background: var(--survol);
+    color: var(--texte);
+}
 .entete nav a[aria-current] {
     border-color: #6b582c;
     background: #373024;
     color: var(--jaune-clair);
 }
 
-.entete nav .lien-preferences {
-    display: inline-grid;
+.menu-entete { position: relative; z-index: 10; }
+
+.menu-entete summary {
+    display: grid;
     place-items: center;
     width: 2.75rem;
     min-height: 2.75rem;
-    padding: 0;
+    border: 1px solid var(--trait);
+    border-radius: .36rem;
+    color: var(--attenue);
+    cursor: pointer;
+    list-style: none;
+}
+
+.menu-entete summary::-webkit-details-marker { display: none; }
+
+.sous-menu {
+    position: absolute;
+    inset: calc(100% + .35rem) 0 auto auto;
+    display: grid;
+    gap: .2rem;
+    min-width: 10rem;
+    padding: .25rem;
+    border: 1px solid var(--trait);
+    border-radius: .4rem;
+    background: var(--barre);
+    box-shadow: 0 .5rem 1.35rem #090b1059;
 }
 
 .icone-menu {
@@ -115,17 +139,33 @@ header { background: var(--barre); border-bottom: 1px solid var(--trait); }
 main { flex: 1; padding-block: clamp(2rem, 5vw, 4rem) 3.5rem; }
 
 .pied-page {
-    display: grid;
-    justify-items: center;
-    gap: .45rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 .65rem;
     border-top: 1px solid var(--trait);
-    padding-block: 1rem 2rem;
+    padding-block: .4rem .65rem;
     color: var(--attenue);
     text-align: center;
     font-size: .87rem;
 }
 
 .pied-page p { margin: 0; }
+
+.pied-page-liens { display: flex; align-items: center; gap: .35rem; }
+.pied-page-liens a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .45rem;
+    min-width: 2.25rem;
+    min-height: 2.25rem;
+    padding-inline: .45rem;
+    border-radius: .35rem;
+    text-decoration: none;
+}
+.pied-page-liens a:hover, .pied-page-liens a[aria-current] { background: var(--survol); color: var(--jaune-clair); }
 
 .haut-page {
     display: flex;
@@ -159,6 +199,8 @@ h1 {
 }
 
 h2 { margin: 0 0 .9rem; font-size: 1.1rem; }
+
+.texte-a-propos { max-width: 70ch; overflow-wrap: anywhere; }
 
 .filtres, .resultats, .panneau {
     background: var(--panneau);
@@ -343,7 +385,7 @@ button.secondaire:hover, .bouton.secondaire:hover { background: var(--survol); b
 .fiche .meta { margin: .55rem 0 0; }
 .fiche-panels { display: grid; grid-template-columns: minmax(17rem, .7fr) minmax(0, 1.3fr); align-items: start; gap: 1rem; }
 .panneau { min-width: 0; padding: 1.15rem; }
-.panneau-journal { padding: 0; overflow-x: auto; }
+.panneau-tableau { padding: 0; overflow-x: auto; }
 .filtres-journal { display: flex; flex-wrap: wrap; margin-bottom: 1.1rem; }
 .filtres.filtres-colonnes-journal {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
@@ -371,18 +413,22 @@ button.secondaire:hover, .bouton.secondaire:hover { background: var(--survol); b
 }
 .interrupteur-journal[aria-checked="true"] .icone-interrupteur { border-color: var(--jaune); }
 .interrupteur-journal[aria-checked="true"] .icone-interrupteur::after { left: 1.05rem; background: var(--jaune); }
-.tableau-journal { width: 100%; min-width: 70rem; table-layout: fixed; border-collapse: collapse; text-align: left; }
+.tableau { width: 100%; border-collapse: collapse; text-align: left; }
+.tableau-journal { min-width: 70rem; table-layout: fixed; }
 .colonne-type { width: 4.5rem; }
 .colonne-date { width: 12.3rem; }
 .colonne-evenement, .colonne-adresse { width: 16%; }
 .colonne-numero { width: 6.4rem; }
 .colonne-code_postal { width: 7.6rem; }
-.tableau-journal th, .tableau-journal td { padding: .85rem 1rem; vertical-align: top; overflow-wrap: anywhere; }
-.tableau-journal th { background: var(--barre); color: var(--attenue); font-size: .87rem; }
+.tableau th, .tableau td { padding: .85rem 1rem; vertical-align: top; overflow-wrap: anywhere; }
+.tableau th { background: var(--barre); color: var(--attenue); font-size: .87rem; }
 .tableau-journal th a { color: inherit; text-decoration: none; }
 .tableau-journal th a:hover, .tableau-journal th[aria-sort] a { color: var(--jaune-clair); }
-.tableau-journal td { border-top: 1px solid var(--trait); }
-.date-journal time { font-variant-numeric: tabular-nums; }
+.tableau td, .tableau th[scope="row"] { border-top: 1px solid var(--trait); }
+.tableau time { font-variant-numeric: tabular-nums; }
+.panneau-sources { width: fit-content; max-width: 100%; }
+.panneau-sources .tableau { line-height: 1.35; }
+.panneau-sources .tableau :is(th, td) { padding: .4rem .5rem; }
 .date-311 { margin-top: .25rem; }
 .compte-journal { text-align: center; margin-top: 1rem; }
 .pagination [aria-current="page"] { color: var(--texte); font-weight: 750; }
@@ -404,15 +450,15 @@ audio { display: block; width: 100%; }
     .cadre { width: calc(100% - 2rem); }
     .entete { flex-wrap: wrap; min-height: 0; padding-block: .75rem; gap: .55rem; }
     .entete nav { flex-basis: 100%; gap: .2rem; }
-    .entete nav a { padding: .45rem .35rem; font-size: .85rem; }
-    .entete nav .lien-preferences { margin-inline-start: auto; }
+    .entete nav > a { padding: .45rem .35rem; font-size: .85rem; }
+    .menu-entete { margin-inline-start: auto; }
     .filtres, .filtres-regles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .filtres:not(.filtres-regles) label:nth-of-type(2), .filtres button { grid-column: 1 / -1; }
     .ligne-resultat { flex-direction: column; align-items: flex-start; }
     .regle { grid-template-columns: auto minmax(0, 1fr); }
     .regle .actions-regle { grid-column: 2; }
     .fiche-panels { grid-template-columns: minmax(0, 1fr); }
-    .tableau-journal { font-size: .88rem; }
-    .tableau-journal th { font-size: .8rem; }
-    .tableau-journal th, .tableau-journal td { padding: .6rem .5rem; }
+    .tableau { font-size: .88rem; }
+    .tableau th { font-size: .8rem; }
+    .tableau th, .tableau td { padding: .6rem .5rem; }
 }

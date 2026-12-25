@@ -61,6 +61,18 @@ def test_site_recharge_le_code_le_schema_et_les_gabarits(jeu, monkeypatch):
     main(["--base", str(base), "site", "--reseau-local"])
 
 
+@pytest.mark.parametrize("route,titre", [("/preferences", "Préférences"), ("/a-propos", "À propos")])
+def test_menu_preferences_et_a_propos(jeu, route, titre):
+    base, _, _ = jeu
+    page = creer_app(base).test_client().get(route)
+    assert page.status_code == 200
+    assert f"<h1>{titre}</h1>" in page.text
+    menu = page.text.split('<details class="menu-entete">', 1)[1].split("</details>", 1)[0]
+    assert 'href="/preferences"' in menu
+    assert 'href="/a-propos"' in menu
+    assert f'href="{route}" aria-current="page">{titre}</a>' in menu
+
+
 @pytest.mark.parametrize("date", ["2026-07-01T08:00:00", "impossible"])
 def test_horodatage_invalide(jeu, date):
     base, audio, texte = jeu
@@ -264,18 +276,18 @@ def test_journal_types_et_filtrage_par_regle(jeu):
     journal = client.get("/journal").get_data(as_text=True)
     lignes = re.findall(r"<td>(Radio|311|Fusion)</td>", journal)
     assert lignes == ["Radio", "311", "Fusion"]
-    assert journal.count("Nº 102") == 1
-    assert "Nº 101" in journal
-    assert "Nº 103" not in journal and "Nº 104" not in journal
+    assert journal.count("<td>102</td>") == 1
+    assert "<td>101</td>" in journal
+    assert "<td>103</td>" not in journal and "<td>104</td>" not in journal
 
     filtre = client.get("/journal", query_string={"regle": "aqueduc"}).get_data(as_text=True)
     assert re.findall(r"<td>(Radio|311|Fusion)</td>", filtre) == ["311"]
-    assert "Fuite d’eau" in filtre and "Nº 102" not in filtre
+    assert "Fuite d’eau" in filtre and "<td>102</td>" not in filtre
 
     sans_filtre = client.get("/journal", query_string={"toutes_311": "1", "regle": "aqueduc"}).get_data(as_text=True)
     assert 'role="switch" aria-checked="false"' in sans_filtre
     assert re.findall(r"<td>(Radio|311|Fusion)</td>", sans_filtre) == ["311"] * 4
-    assert all(sans_filtre.count(f"Nº {numero}") == 1 for numero in ("101", "102", "103", "104"))
+    assert all(sans_filtre.count(f"<td>{numero}</td>") == 1 for numero in ("101", "102", "103", "104"))
     assert '<th scope="col">Règles</th>' not in sans_filtre
     retour = client.get("/journal").get_data(as_text=True)
     assert 'role="switch" aria-checked="true"' in retour
@@ -299,17 +311,19 @@ def test_journal_affiche_et_pagine_toutes_les_requetes_sans_regle(jeu, monkeypat
             ],
         )
     client = creer_app(base).test_client()
-    journal = client.get("/journal").get_data(as_text=True)
+    premiere = client.get("/journal").get_data(as_text=True)
+    assert 'role="switch" aria-checked="false"' in premiere
+    assert 'name="toutes_311" value="0"' in premiere
+    journal = client.get("/journal?toutes_311=0").get_data(as_text=True)
     assert 'role="switch" aria-checked="true"' in journal
     assert 'name="toutes_311" value="1"' in journal
     assert "Aucun événement à afficher." in journal
 
-    premiere = client.get("/journal?toutes_311=1").get_data(as_text=True)
-    assert "Nº 202" in premiere and "Nº 201" not in premiere
+    assert "<td>202</td>" in premiere and "<td>201</td>" not in premiere
     assert '<td>311</td>' in premiere
     assert 'href="/journal?page=2&amp;toutes_311=1" data-journal-action="suivante">Page suivante</a>' in premiere
     suivante = client.get("/journal?page=2&toutes_311=1").get_data(as_text=True)
-    assert "Nº 201" in suivante and "Nº 202" not in suivante
+    assert "<td>201</td>" in suivante and "<td>202</td>" not in suivante
     assert 'href="/journal?page=1&amp;toutes_311=1" data-journal-action="precedente">Page précédente</a>' in suivante
 
 
@@ -338,13 +352,13 @@ def test_journal_trie_les_colonnes_avant_la_pagination(jeu, monkeypatch, toutes_
         ("numero", "desc", "302", "301"),
     ]:
         premiere = client.get("/journal", query_string=dict(parametres, tri=tri, sens=sens)).text
-        assert f"Nº {premier}" in premiere and f"Nº {second}" not in premiere
+        assert f"<td>{premier}</td>" in premiere and f"<td>{second}</td>" not in premiere
         assert f'class="colonne-{tri}" scope="col" aria-sort="' in premiere
         assert "Date et heure" in premiere and "Statut 311" in premiere
         suivante = re.search(r'href="([^"]+)" data-journal-action="suivante"', premiere)[1].replace("&amp;", "&")
         assert f"tri={tri}" in suivante or tri == "date"
         assert "toutes_311=1" in suivante if toutes_311 else "regle=voirie" in suivante
-        assert f"Nº {second}" in client.get(suivante).text
+        assert f"<td>{second}</td>" in client.get(suivante).text
     assert client.get("/journal?tri=inconnu").status_code == 400
 
 
@@ -376,10 +390,10 @@ def test_journal_combine_les_filtres_de_colonnes(jeu, monkeypatch, toutes_311):
     parametres.update({"toutes_311": "1"} if toutes_311 else {"regle": "voirie"})
     page = client.get("/journal", query_string=parametres)
     assert page.status_code == 200
-    assert "Page 1 sur 2 · 2 événements" in page.text and "Nº 302" in page.text
+    assert "Page 1 sur 2 · 2 événements" in page.text and "<td>302</td>" in page.text
     suivante = re.search(r'href="([^"]+)" data-journal-action="suivante"', page.text)[1].replace("&amp;", "&")
     assert "arrondissement=Verdun" in suivante and "evenement=elagage" in suivante
-    assert "Nº 301" in client.get(suivante).text
+    assert "<td>301</td>" in client.get(suivante).text
     assert client.get("/journal?du=2026-07-04&au=2026-07-03").status_code == 400
 
 
@@ -402,9 +416,9 @@ def test_arrondissement_prefere_est_preselectionne_et_peut_etre_ecarte(jeu):
     assert f'value="{nom}" selected' in client.get("/preferences").text
     journal = client.get("/journal?toutes_311=1").text
     assert f'value="{nom}" selected' in journal
-    assert "Nº 101" in journal and "Nº 202" not in journal
-    assert "Nº 202" in client.get("/journal?toutes_311=1&arrondissement=").text
-    assert "Nº 202" in app.test_client().get("/journal?toutes_311=1").text
+    assert "<td>101</td>" in journal and "<td>202</td>" not in journal
+    assert "<td>202</td>" in client.get("/journal?toutes_311=1&arrondissement=").text
+    assert "<td>202</td>" in app.test_client().get("/journal?toutes_311=1").text
 
 
 @pytest.mark.parametrize("toutes_311", [False, True])
@@ -428,7 +442,7 @@ def test_journal_localisation_et_lien_google_maps(jeu, toutes_311):
     filtre = client.get("/journal", query_string=dict(
         parametres, adresse="eglise", code_postal="h4g2n6", tri="code_postal", sens="asc",
     )).text
-    assert "Nº 101" in filtre and "Nº 202" not in filtre
+    assert "<td>101</td>" in filtre and "<td>202</td>" not in filtre
     assert 'class="colonne-code_postal" scope="col" aria-sort="ascending"' in filtre
 
 
@@ -469,6 +483,9 @@ def test_modifier_et_supprimer_une_regle(jeu):
     assert client.post("/regles/1", data=suppression).status_code == 303
     assert client.get("/regles/1").status_code == 404
     assert "Aucune règle de surveillance." in client.get("/regles").get_data(as_text=True)
+    assert 'role="switch" aria-checked="false"' in client.get("/journal").text
+    historique = client.get("/journal?toutes_311=0").text
+    assert '<td>Radio</td>' in historique and 'name="toutes_311" value="0"' in historique
 
     captures.importer_capture(base, audio, "Élagage", "2026-07-01T13:45:00Z", transcription=texte)
     with connexion(base) as db:

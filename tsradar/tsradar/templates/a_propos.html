@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block titre %}À propos{% endblock %}
+{% block contenu %}
+    <div class="haut-page"><h1>À propos</h1></div>
+    <div class="texte-a-propos">
+        <p>TSRadar permet de rechercher dans les transcriptions de communications radio de la Ville de Montréal et de retrouver dans le <a href="{{ url_for('journal') }}">Journal</a> les événements correspondant aux règles de surveillance.</p>
+        <h2>Données et mises à jour</h2>
+        <p>TSRadar rapproche les captures radio des requêtes 311 publiées dans les <a href="https://donnees.montreal.ca/">données ouvertes de Montréal</a>. Lorsque la synchronisation automatique est activée, les requêtes sont actualisées chaque jour à 6 h, heure de Montréal.</p>
+        <h2>Code source</h2>
+        <p><a href="https://github.com/joroy/arboville/tree/main/tsradar">Projet TSRadar sur GitHub</a></p>
+        {% if version_git %}
+            <p>Commit Git <a href="https://github.com/joroy/arboville/commit/{{ version_git }}"><code>{{ version_git }}</code></a></p>
+        {% endif %}
+    </div>
+{% endblock %}

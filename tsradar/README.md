@@ -154,7 +154,7 @@ Le serveur redémarre automatiquement quand le code Python ou le schéma SQLite 
 
 Dans **Captures**, une recherche comme `branche chene` retrouve les transcriptions qui contiennent les deux mots, quels que soient leur casse, leurs accents et leur ordre. Le filtre de dates inclut les deux jours saisis selon le calendrier de Montréal. Ouvre une fiche pour lire la transcription et écouter l’audio.
 
-La fiche propose la requête 311 dont la date de création est la plus proche de l’horodatage de la capture. TSRadar interprète les dates municipales sans décalage dans le fuseau de Montréal et compare les instants en UTC. Si deux requêtes sont à égale distance de part et d’autre de la capture, celle d’avant est proposée. L’icône à trois lignes dans l’en-tête ouvre les **Préférences**. Règle l’intervalle de recherche en minutes avant et après la capture. La valeur par défaut est ±15 minutes. Le navigateur conserve ce réglage.
+La fiche propose la requête 311 dont la date de création est la plus proche de l’horodatage de la capture. TSRadar interprète les dates municipales sans décalage dans le fuseau de Montréal et compare les instants en UTC. Si deux requêtes sont à égale distance de part et d’autre de la capture, celle d’avant est proposée. Dans le menu à trois lignes de l’en-tête, ouvre les **Préférences** pour régler l’intervalle de recherche en minutes avant et après la capture. La valeur par défaut est ±15 minutes. Le navigateur conserve ce réglage. Le même menu donne accès à **À propos**, qui présente le projet, ses données et son code source.
 
 Les **Préférences** permettent aussi de choisir un arrondissement préféré, enregistré dans le navigateur. Il devient le filtre **Arrondissement** par défaut dans le Journal. Sélectionne **Tous les arrondissements** pour revoir l’ensemble des résultats, y compris les captures radio sans arrondissement. [Arrondissements de Montréal](https://montreal.ca/arrondissements)
 
@@ -162,7 +162,7 @@ Dans **Surveillance**, ajoute un mot clé ou une expression. Une expression comm
 
 Le crayon permet de modifier l’expression ou les heures. La poubelle ouvre la confirmation de suppression. Le triangle active la règle et les deux barres la désactivent. Ces changements s’appliquent aux futurs imports. Les notifications déjà créées conservent leur expression d’origine.
 
-Le **Journal**, à l’adresse `/journal`, affiche par défaut les événements correspondant aux règles de surveillance. Le sélecteur **Règle de surveillance** permet de choisir une expression. L’interrupteur **Filtres de surveillance** bascule entre les correspondances et l’ensemble des requêtes 311 synchronisées. Il règle l’affichage du Journal.
+Le **Journal**, à l’adresse `/journal`, affiche par défaut les événements correspondant aux règles de surveillance quand la liste de règles contient au moins une règle. Si la liste est vide, il s’ouvre en mode 311 seul. Le sélecteur **Règle de surveillance** permet de choisir une expression. L’interrupteur **Filtres de surveillance** bascule entre les correspondances et l’ensemble des requêtes 311 synchronisées. Il règle l’affichage du Journal.
 
 Les colonnes **Adresse** et **Code postal** reprennent la rue, les intersections et le code publiés avec la requête 311, lorsqu’ils sont disponibles. Clique sur le code postal pour le chercher dans Google Maps. [Champs des requêtes 311](https://www.donneesquebec.ca/recherche/dataset/vmtl-requete-311)
 
@@ -176,6 +176,8 @@ La relance d’un import conserve les notifications déjà enregistrées. Le Jou
 
 Le bouton **Flux RSS** ouvre le flux des 50 notifications les plus récemment créées. Ajoute son adresse à un lecteur RSS qui peut joindre l’aperçu. Avec l’adresse par défaut, utilise `http://127.0.0.1:5001/notifications/rss` dans un lecteur sur la même machine. Chaque entrée indique la règle, la source et l’heure de la capture et donne accès à sa fiche.
 
+L’icône de calendrier dans le pied de page ouvre **Mises à jour des données**. La page indique en heure de Montréal la dernière synchronisation réussie des requêtes 311 et l’heure de création de la requête la plus récente. La date de synchronisation avance aussi quand le portail confirme la même version. Pour la radio, la page affiche l’heure d’enregistrement de la capture la plus récente. Les totaux couvrent les données en base, avant les filtres d’affichage.
+
 | Méthode et route | Résultat |
 |---|---|
 | `GET /captures` | Recherche et filtres |
@@ -187,6 +189,8 @@ Le bouton **Flux RSS** ouvre le flux des 50 notifications les plus récemment cr
 | `GET /notifications` | Redirection vers le Journal |
 | `GET /notifications/rss` | Flux RSS 2.0 des notifications |
 | `GET /preferences` · `POST /preferences` | Consultation et enregistrement de l’arrondissement préféré et de l’intervalle 311 |
+| `GET /a-propos` | Présentation du projet, des données et du code source |
+| `GET /mises-a-jour` | Dates de synchronisation et fraîcheur des données |
 
 ### Tests
 

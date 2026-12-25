@@ -46,7 +46,7 @@
                 </form>
             {% endif %}
             <form action="{{ url_for('journal') }}" method="get" data-journal-action="filtres">
-                {% if not toutes_311 %}<input type="hidden" name="toutes_311" value="1">{% endif %}
+                <input type="hidden" name="toutes_311" value="{{ '0' if toutes_311 else '1' }}">
                 {{ parametres_caches(('regle', 'toutes_311', 'type')) }}
                 <button class="secondaire interrupteur-journal" type="submit" role="switch" aria-checked="{{ 'false' if toutes_311 else 'true' }}">
                     <span class="icone-interrupteur" aria-hidden="true"></span>
@@ -77,8 +77,8 @@
         </form>
         <div id="resultats-journal" tabindex="-1">
             {% if occurrences %}
-                <div class="panneau panneau-journal" role="region" aria-label="Tableau du Journal" tabindex="0">
-                    <table class="tableau-journal" aria-label="{{ 'Requêtes 311' if toutes_311 else 'Événements du Journal' }}">
+                <div class="panneau panneau-tableau" role="region" aria-label="Tableau du Journal" tabindex="0">
+                    <table class="tableau tableau-journal" aria-label="{{ 'Requêtes 311' if toutes_311 else 'Événements du Journal' }}">
                         <thead>
                             <tr>
                                 {% for champ, libelle in colonnes.items() %}
@@ -112,7 +112,7 @@
                                             {{ evenement.titre }}
                                         {% endif %}
                                     </td>
-                                    <td>{% if evenement.numero %}Nº {{ evenement.numero }}{% else %}—{% endif %}</td>
+                                    <td>{{ evenement.numero or "—" }}</td>
                                     <td>{{ evenement.adresse or "—" }}</td>
                                     <td>
                                         {% if evenement.code_postal %}

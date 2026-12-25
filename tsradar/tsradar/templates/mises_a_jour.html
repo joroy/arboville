@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block titre %}Mises à jour des données{% endblock %}
+{% macro horodatage(instant) %}
+    <time datetime="{{ instant }}">{{ instant | heure_montreal }}</time>
+{% endmacro %}
+{% macro nombre_local(nombre) %}{{ '{:,}'.format(nombre).replace(',', ' ') }}{% endmacro %}
+{% block contenu %}
+    <div class="haut-page"><h1>Mises à jour des données</h1></div>
+    <p>Les heures sont affichées dans le fuseau de Montréal.</p>
+    <div class="panneau panneau-tableau panneau-sources" role="region" aria-label="État des sources" tabindex="0">
+        <table class="tableau">
+            <thead>
+                <tr>
+                    <th scope="col">Source</th>
+                    <th scope="col">Dernière synchronisation réussie</th>
+                    <th scope="col">Donnée la plus récente</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <th scope="row">
+                        <a href="{{ url_for('journal', toutes_311=1, arrondissement='') }}">Requêtes 311</a>
+                        <span class="meta">{{ nombre_local(nombre_311) }} en base</span>
+                    </th>
+                    <td>
+                        {% if etat_311 %}
+                            {{ horodatage(etat_311.verifiee_utc or etat_311.synchronisee_utc) }}
+                            {% if etat_311.verifiee_utc and etat_311.verifiee_utc != etat_311.synchronisee_utc %}
+                                <span class="meta">Dernier import le {{ horodatage(etat_311.synchronisee_utc) }}</span>
+                            {% endif %}
+                        {% else %}
+                            Aucune synchronisation enregistrée
+                        {% endif %}
+                    </td>
+                    <td>{{ horodatage(derniere_311) if derniere_311 else 'Aucune requête' }}</td>
+                </tr>
+                <tr>
+                    <th scope="row">
+                        <a href="{{ url_for('captures') }}">Captures radio</a>
+                        <span class="meta">{{ nombre_local(nombre_radio) }} en base</span>
+                    </th>
+                    <td>—</td>
+                    <td>{{ horodatage(derniere_radio) if derniere_radio else 'Aucune capture' }}</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+{% endblock %}

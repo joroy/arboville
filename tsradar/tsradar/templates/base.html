@@ -19,24 +19,44 @@
                 {% for route, libelle in [('captures', 'Captures'), ('regles', 'Surveillance'), ('journal', 'Journal')] %}
                     <a href="{{ url_for(route) }}"{% if request.endpoint == route or (route, request.endpoint) in [('captures', 'capture'), ('regles', 'regle')] %} aria-current="page"{% endif %}>{{ libelle }}</a>
                 {% endfor %}
-                <a class="lien-preferences" href="{{ url_for('preferences') }}" aria-label="Préférences" title="Préférences"{% if request.endpoint == 'preferences' %} aria-current="page"{% endif %}>
-                    <span class="icone-menu" aria-hidden="true"></span>
-                </a>
+                <details class="menu-entete">
+                    <summary aria-label="Menu TSRadar" title="Menu TSRadar">
+                        <span class="icone-menu" aria-hidden="true"></span>
+                    </summary>
+                    <div class="sous-menu">
+                        {% for route, libelle in [('preferences', 'Préférences'), ('a_propos', 'À propos')] %}
+                            <a href="{{ url_for(route) }}"{% if request.endpoint == route %} aria-current="page"{% endif %}>{{ libelle }}</a>
+                        {% endfor %}
+                    </div>
+                </details>
             </nav>
         </div>
     </header>
     <main class="cadre">
         {% block contenu %}{% endblock %}
     </main>
-    <footer class="cadre pied-page" aria-label="Attribution des données et code source">
+    <footer class="cadre pied-page" aria-label="Données et code source">
         <p>
             <a href="https://donnees.montreal.ca/">Données ouvertes de Montréal</a>
-            · Requêtes 311 sous licence <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" rel="license">CC BY 4.0</a>
-            · Données filtrées sur un mois
+            · <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" rel="license">CC BY 4.0</a>
         </p>
-        <p>
-            <a href="https://github.com/joroy/arboville/tree/main/tsradar">Code source de TSRadar</a>
-            {% if version_git %}· Commit Git <code title="{{ version_git }}">{{ version_git[:8] }}</code>{% endif %}
+        <p class="pied-page-liens">
+            <a href="{{ url_for('mises_a_jour') }}" aria-label="Mises à jour des données" title="Mises à jour des données"{% if request.endpoint == 'mises_a_jour' %} aria-current="page"{% endif %}>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M8 3v4m8-4v4M4 10h16m0 1V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6"/>
+                    <circle cx="17.5" cy="17.5" r="4.5"/>
+                    <path d="M17.5 15v2.5h2"/>
+                </svg>
+            </a>
+            {% set chemin_git = '/commit/' ~ version_git if version_git else '/tree/main/tsradar' %}
+            {% set libelle_git = 'Commit ' ~ version_git[:8] ~ ' sur GitHub' if version_git else 'Code source de TSRadar sur GitHub' %}
+            <a href="https://github.com/joroy/arboville{{ chemin_git }}" aria-label="{{ libelle_git }}" title="{{ 'Commit ' ~ version_git if version_git else libelle_git }}">
+                <!-- Invertocat de GitHub, https://github.com/primer/octicons/blob/main/icons/mark-github-16.svg -->
+                <svg width="18" height="18" viewBox="0 0 16 16" fill="#fff" aria-hidden="true">
+                    <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.012 8.012 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+                </svg>
+                {% if version_git %}<code>{{ version_git[:8] }}</code>{% endif %}
+            </a>
         </p>
     </footer>
 </body>

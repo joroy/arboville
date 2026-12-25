@@ -96,6 +96,58 @@ def test_migration_adresse_311_preserve_le_lot_et_demande_une_actualisation(tmp_
         assert requetes311.actualisation_311(db)["version"] is None
 
 
+def test_mises_a_jour_affiche_le_lot_existant_apres_migration(tmp_path):
+    base = tmp_path / "tsradar.sqlite3"
+    initialiser(base)
+    client = creer_app(base).test_client()
+    page = client.get("/mises-a-jour")
+    assert page.status_code == 200
+    assert "Aucune synchronisation enregistrée" in page.text
+    assert "Aucune requête" in page.text
+    assert "Aucune capture" in page.text
+
+    with connexion(base) as db, db:
+        db.execute("ALTER TABLE sources_sync DROP COLUMN verifiee_utc")
+        db.execute("""
+            INSERT INTO sources_sync (nom, version, debut, fin, synchronisee_utc)
+            VALUES ('requetes311', '2026-12-22T11:30:00/100', '2026-11-22', '2026-12-23', '2026-12-22T17:00:00Z')
+        """)
+        db.execute("""
+            INSERT INTO requetes_311 (numero, creation_utc, nature, sujet, arrondissement, statut)
+            VALUES ('12', '2026-12-21T14:00:00Z', '', '', '', '')
+        """)
+        enregistrer_capture(
+            db, source="Voirie", capture_utc="2026-12-22T15:00:00Z",
+            sha256="synthetique", nom="radio.wav", type_audio="audio/wav", texte="Travaux", contenu=b"audio",
+        )
+    for _ in range(2):
+        initialiser(base)
+
+    page = client.get("/mises-a-jour")
+    assert page.status_code == 200
+    assert "2026-12-22 12:00:00 EST" in page.text
+    assert "Version importée du portail" not in page.text
+    assert "2026-12-21 09:00:00 EST" in page.text
+    assert "2026-12-22 10:00:00 EST" in page.text
+    assert page.text.count("1 en base") == 2
+
+
+@pytest.mark.parametrize("version", ["a23456789babcdef0123456789abcdef01234567", ""])
+def test_liens_du_pied_de_page_du_journal(tmp_path, monkeypatch, version):
+    base = tmp_path / "tsradar.sqlite3"
+    initialiser(base)
+    monkeypatch.setattr("tsradar.web.version_git", lambda: version)
+    page = creer_app(base).test_client().get("/journal").text
+    contenu, pied = page.split("<footer", 1)
+    assert 'href="/mises-a-jour"' not in contenu
+    assert pied.count('href="/mises-a-jour"') == 1
+    assert 'aria-label="Mises à jour des données"' in pied
+    destination = f"/commit/{version}" if version else "/tree/main/tsradar"
+    assert f'href="https://github.com/joroy/arboville{destination}"' in pied
+    if version:
+        assert f"<code>{version[:8]}</code>" in pied
+
+
 def test_sync_portail_filtre_avant_transfert_et_reutilise_la_version(tmp_path, monkeypatch):
     base = tmp_path / "tsradar.sqlite3"
     initialiser(base)
@@ -115,8 +167,9 @@ def test_sync_portail_filtre_avant_transfert_et_reutilise_la_version(tmp_path, m
         return {"records": pages.pop(0)}
 
     monkeypatch.setattr(requetes311, "lire_portail", lire_portail)
-    for _ in range(2):
-        assert requetes311.synchroniser_requetes(base, maintenant=MAINTENANT) == 2
+    verification = MAINTENANT.replace(hour=18)
+    for instant in (MAINTENANT, verification, MAINTENANT):
+        assert requetes311.synchroniser_requetes(base, maintenant=instant) == 2
     assert len(requetes) == 3
     for sql, curseur in zip(requetes, (0, 12, 54), strict=True):
         assert f"WHERE _id > {curseur}" in sql
@@ -128,9 +181,16 @@ def test_sync_portail_filtre_avant_transfert_et_reutilise_la_version(tmp_path, m
     monkeypatch.setattr(requetes311, "version_portail", lambda: next(versions))
     pages.append([])
     with pytest.raises(ValueError, match="publication du 311 a changé"):
-        requetes311.synchroniser_requetes(base, maintenant=MAINTENANT)
+        requetes311.synchroniser_requetes(base, maintenant=verification.replace(hour=19))
     with connexion(base) as db:
         assert db.execute("SELECT count(*) FROM requetes_311").fetchone()[0] == 2
+        etat = requetes311.actualisation_311(db)
+        assert etat["synchronisee_utc"] == MAINTENANT.isoformat(timespec="microseconds")
+        assert etat["verifiee_utc"] == verification.isoformat(timespec="microseconds")
+    page = creer_app(base).test_client().get("/mises-a-jour")
+    assert page.status_code == 200
+    assert "2026-12-22 13:00:00 EST" in page.text
+    assert "Dernier import le" in page.text and "2026-12-22 12:00:00 EST" in page.text
 
 
 def test_sync_quotidienne_rattrape_les_jours_manques_et_conserve_un_mois(tmp_path, monkeypatch):
@@ -157,7 +217,9 @@ def test_sync_quotidienne_rattrape_les_jours_manques_et_conserve_un_mois(tmp_pat
     assert requetes311.synchroniser_requetes(base, quotidien=True, maintenant=avant) == 3
     assert requetes == [(date(2026, 11, 22), date(2026, 12, 23))]
     with connexion(base) as db:
-        assert requetes311.actualisation_311(db)["fin"] == "2026-12-23"
+        etat = requetes311.actualisation_311(db)
+        assert etat["fin"] == "2026-12-23"
+        assert etat["verifiee_utc"] == avant.isoformat(timespec="microseconds")
 
     version = "2"
     lignes = [

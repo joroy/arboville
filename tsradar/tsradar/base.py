@@ -30,8 +30,11 @@ def initialiser(chemin):
             db.execute("BEGIN IMMEDIATE")
             if not any(colonne["name"] == "expression" for colonne in db.execute("PRAGMA table_info(notifications)")):
                 migrer_regles(db)
-            if not any(colonne["name"] == "complet" for colonne in db.execute("PRAGMA table_info(sources_sync)")):
+            colonnes_sync = {colonne["name"] for colonne in db.execute("PRAGMA table_info(sources_sync)")}
+            if "complet" not in colonnes_sync:
                 db.execute("ALTER TABLE sources_sync ADD COLUMN complet INTEGER NOT NULL DEFAULT 1 CHECK (complet IN (0, 1))")
+            if "verifiee_utc" not in colonnes_sync:
+                db.execute("ALTER TABLE sources_sync ADD COLUMN verifiee_utc TEXT")
             if db.execute("PRAGMA user_version").fetchone()[0] < 1:
                 db.execute("INSERT INTO requetes_311_fts (requetes_311_fts) VALUES ('rebuild')")
                 db.execute("PRAGMA user_version = 1")

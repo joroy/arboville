@@ -119,6 +119,22 @@ def creer_app(base, *, reseau_local=False):
         nom = request.cookies.get(COOKIE_ARRONDISSEMENT, "")
         return nom if nom in ARRONDISSEMENTS else ""
 
+    @app.get("/a-propos")
+    def a_propos():
+        return render_template("a_propos.html")
+
+    @app.get("/mises-a-jour")
+    def mises_a_jour():
+        with connexion(base) as db, db:
+            db.execute("BEGIN")
+            etat_311 = actualisation_311(db)
+            nombre_311, derniere_311 = db.execute("SELECT count(*), max(creation_utc) FROM requetes_311").fetchone()
+            nombre_radio, derniere_radio = db.execute("SELECT count(*), max(capture_utc) FROM captures").fetchone()
+        return render_template(
+            "mises_a_jour.html", etat_311=etat_311,
+            nombre_311=nombre_311, derniere_311=derniere_311, nombre_radio=nombre_radio, derniere_radio=derniere_radio,
+        )
+
     @app.route("/preferences", methods=["GET", "POST"])
     def preferences():
         if request.method == "GET":
@@ -282,21 +298,17 @@ def creer_app(base, *, reseau_local=False):
     @app.get("/journal")
     def journal():
         page = lire_page()
-        toutes_311 = request.args.get("toutes_311") == "1"
-        regle = "" if toutes_311 else request.args.get("regle", "")
+        mode = request.args.get("toutes_311")
         tri = request.args.get("tri", "date")
         if tri == "source":
             tri = "date"
         sens = request.args.get("sens", "desc")
         if tri not in COLONNES_JOURNAL or sens not in {"asc", "desc"}:
             abort(400, "Tri du Journal invalide.")
-        types = ("311",) if toutes_311 else ("311", "Radio", "Fusion")
         colonnes_filtrees = {champ: request.args.get(champ, "").strip() for champ in FILTRES_COLONNES}
         if "arrondissement" not in request.args:
             colonnes_filtrees["arrondissement"] = arrondissement_prefere()
         colonnes_filtrees["arrondissement"] = nom_arrondissement(colonnes_filtrees["arrondissement"])
-        if colonnes_filtrees["type"] not in types:
-            colonnes_filtrees["type"] = ""
         erreur = None
         try:
             debut, fin = borne_utc(colonnes_filtrees["du"]), borne_utc(colonnes_filtrees["au"], lendemain=True)
@@ -309,15 +321,16 @@ def creer_app(base, *, reseau_local=False):
             "tri": tri, "sens": sens, "limite": JOURNAL_PAR_PAGE, "decalage": (page - 1) * JOURNAL_PAR_PAGE,
             "filtres": colonnes_filtrees, "bornes": (debut, fin),
         }
-        vue = {
-            "regle": regle or None, "toutes_311": 1 if toutes_311 else None,
-            "tri": tri if tri != "date" else None, "sens": sens if sens != "desc" else None,
-            **{champ: valeur or None for champ, valeur in colonnes_filtrees.items()},
-        }
-        if "arrondissement" in request.args:
-            vue["arrondissement"] = colonnes_filtrees["arrondissement"]
         with connexion(base) as db, db:
             db.execute("BEGIN")
+            if mode is None:
+                toutes_311 = not db.execute("SELECT EXISTS (SELECT 1 FROM regles)").fetchone()[0]
+            else:
+                toutes_311 = mode == "1"
+            regle = "" if toutes_311 else request.args.get("regle", "")
+            types = ("311",) if toutes_311 else ("311", "Radio", "Fusion")
+            if colonnes_filtrees["type"] not in types:
+                colonnes_filtrees["type"] = ""
             arrondissements, statuts = options_colonnes(db)
             filtres = () if toutes_311 else lire_filtres_journal(db)
             if erreur:
@@ -326,6 +339,13 @@ def creer_app(base, *, reseau_local=False):
                 occurrences, total = lire_requetes_311(db, **pagination)
             else:
                 occurrences, total = lire_journal(db, delta=delta_311(), regle=regle, **pagination)
+        vue = {
+            "regle": regle or None, "toutes_311": 1 if toutes_311 else (0 if mode == "0" else None),
+            "tri": tri if tri != "date" else None, "sens": sens if sens != "desc" else None,
+            **{champ: valeur or None for champ, valeur in colonnes_filtrees.items()},
+        }
+        if "arrondissement" in request.args:
+            vue["arrondissement"] = colonnes_filtrees["arrondissement"]
         pages = max(1, (total + JOURNAL_PAR_PAGE - 1) // JOURNAL_PAR_PAGE)
         if not erreur and page > pages:
             return redirect(url_for("journal", page=pages, **vue))

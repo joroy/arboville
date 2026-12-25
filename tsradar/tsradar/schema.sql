@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS sources_sync (
     debut TEXT NOT NULL,
     fin TEXT NOT NULL,
     synchronisee_utc TEXT NOT NULL,
+    verifiee_utc TEXT,
     complet INTEGER NOT NULL DEFAULT 1 CHECK (complet IN (0, 1))
 );
 
